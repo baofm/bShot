@@ -1,0 +1,27 @@
+{
+  "identifier": "appearance",
+  "description": "Read and follow the saved theme in local application windows",
+  "local": true,
+  "webviews": [
+    "main",
+    "screen-*",
+    "image-preview-*",
+    "pin-toolbar-*",
+    "pin-menu-*",
+    "pin-close-*",
+    "screenshot-editor-*",
+    "screenshot-ocr-*",
+    "ocr-plugin-settings-*",
+    "translation-*",
+    "screenshot-history",
+    "recording",
+    "recording-border",
+    "translate-plugin-settings-*"
+  ],
+  "permissions": [
+    "allow-get-theme",
+    "allow-get-builtin-shortcuts",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

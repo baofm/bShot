@@ -1,0 +1,14 @@
+bShot optional PaddleOCR plugin (extracted from bTools)
+
+PP-OCRv5 mobile models and character dictionary: PaddlePaddle/PaddleOCR.
+https://github.com/PaddlePaddle/PaddleOCR
+
+FP16 MNN conversion and dictionary distributed by ocr-rs v2.4.1:
+https://github.com/zibo-chen/ocr-rs/tree/v2.4.1/models
+Inference library: ocr-rs and Alibaba MNN (https://github.com/alibaba/MNN).
+The Apache License, Version 2.0 is included in LICENSE.
+
+Separately distributed model files (SHA-256)
+617b5228b101275594f96ebb6ae7662fd1618bcf8e84b0ffde1cf3b48e754951  PP-OCRv5_mobile_det_fp16.mnn
+ff03e4204260325eabe9f4eae0ec8cc6b79b8a97a8e38a5292ba69cf02a689fc  PP-OCRv5_mobile_rec_fp16.mnn
+f2ed6bb20a850ce4767fa9b4622d9b282985ab7f0ea8f8c11abd790ca6d2ff94  ppocr_keys_v5.txt

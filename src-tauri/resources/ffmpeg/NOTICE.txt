@@ -1,0 +1,20 @@
+bShot uses FFmpeg as a separate local encoder process for MP4, GIF and animated WebP export.
+Windows build: FFmpeg 9.1-bshot-minimal-1, GPL version 3 or later.
+
+This build enables x264 (8-bit YUV 4:2:0), AAC, GIF and animated WebP encoders;
+rawvideo, MJPEG and float PCM inputs; and the filters required by bShot.
+Only local file and pipe protocols are enabled. Network, device capture and
+unused codecs are disabled. Runtime CPU detection and SIMD remain enabled.
+
+FFmpeg source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+x264 source: https://github.com/mirror/x264/tree/31e19f92f00c7003fa115047ce50978bc98c3a0d
+libwebp source: https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
+Pinned archives and SHA-256 checksums: scripts/ffmpeg/sources.json
+Build configuration: scripts/ffmpeg/build-windows.sh
+Build entry point: node scripts/build-ffmpeg.mjs --rebuild
+
+Upstream sources are compiled without source patches. The executable is
+compressed at build time and extracted locally at runtime with SHA-256 validation.
+The FFmpeg GPL license is included in LICENSE.txt. x264, libwebp and MinGW-w64
+runtime notices are included in THIRD_PARTY_LICENSES.txt (distributed beside the
+test executable as FFmpeg-THIRD-PARTY-LICENSES.txt).

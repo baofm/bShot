@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PaddleOCR 设置</title>
+  <style>
+    :root{font:14px "Segoe UI","Microsoft YaHei",sans-serif;color:#243954;background:#f7f9ff;color-scheme:light;--muted:#647b99;--line:#d7e0ee;--card:#fff;--accent:#3276d9}
+    :root[data-theme=dark]{color:#e0e9f5;background:#172131;color-scheme:dark;--muted:#9caec5;--line:#35445b;--card:#202d40;--accent:#8cbaff}
+    *{box-sizing:border-box}body{margin:0;padding:20px}form{max-width:680px;margin:auto}fieldset{border:0;margin:0;padding:0}label,h2{font-size:13px;font-weight:600}label{display:block;margin-bottom:8px}h2{margin:0 0 10px}input[type=number]{width:150px;max-width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;font:inherit}section+section{margin-top:22px}p{font-size:12px;line-height:1.7;color:var(--muted);margin:8px 0 0}button{font:inherit;font-size:12px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;cursor:pointer}button[type=submit]{border-color:var(--accent);color:var(--accent)}button:disabled{opacity:.55;cursor:default}select{min-width:0;flex:1;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;font:inherit}.add-row,.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.model-row{display:flex;gap:10px;align-items:center;padding:12px;border:1px solid var(--line);background:var(--card);border-radius:6px;margin-top:8px}.model-row label{display:flex;gap:10px;align-items:center;flex:1;min-width:0;margin:0;font-weight:400}.model-row input{width:16px;height:16px;flex-shrink:0;accent-color:var(--accent)}.model-row small{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:4px}.model-row button{flex-shrink:0}.parameters{display:flex;gap:24px;flex-wrap:wrap}.parameters>div{flex:1;min-width:180px}.actions{margin-top:24px}#message{min-height:22px;margin-top:12px}.error{color:#d45151}#model-progress{width:100%;height:8px;accent-color:var(--accent);margin-top:12px}[hidden]{display:none!important}
+  </style>
+</head>
+<body>
+  <form id="settings">
+    <fieldset id="fields" disabled>
+      <section aria-labelledby="supported-title">
+        <h2 id="supported-title">已支持的语言模型（可多选）</h2>
+        <div id="supported-models"></div>
+        <p id="selection-summary"></p>
+        <p>勾选的模型共同参与识别，无需按截图语言切换。取消勾选会保留文件；清理会删除下载文件，可随时重新下载。内置模型始终保留。</p>
+      </section>
+      <section>
+        <label for="model">添加语言支持</label>
+        <div class="add-row"><select id="model" disabled><option>正在读取模型…</option></select><button type="button" id="download" disabled>下载并添加</button><button type="button" id="cancel-download" hidden>取消下载</button></div>
+        <p id="model-description"></p>
+        <progress id="model-progress" max="100" value="0" hidden aria-label="语言模型下载进度"></progress>
+        <p id="model-message" role="status">正在读取语言模型…</p>
+        <button type="button" id="refresh-models" hidden>重新读取模型列表</button>
+        <p>下载后自动加入识别，之后可离线使用。启用的模型越多，识别耗时越长。</p>
+      </section>
+      <section class="parameters">
+        <div><label for="max-side">识别尺寸上限（像素）</label><input id="max-side" type="number" min="640" max="4096" step="1" required value="1600"><p>长边超过上限时缩小检测。提高上限有助于识别小字，默认 1600。</p></div>
+        <div><label for="threads">识别线程数</label><input id="threads" type="number" min="1" max="16" step="1" required value="4"><p>CPU 推理使用 1–16 个线程，默认 4。</p></div>
+      </section>
+      <div class="actions"><button type="submit">保存设置</button><button type="button" id="reset">恢复默认</button></div>
+    </fieldset>
+    <p id="message" role="status">正在读取设置…</p>
+  </form>
+  <script>
+    const channel = 'bshot-plugin-settings'
+    const $ = selector => document.querySelector(selector)
+    const fields = $('#fields'), form = $('#settings'), message = $('#message'), maxSide = $('#max-side'), threads = $('#threads')
+    const modelSelect = $('#model'), downloadButton = $('#download'), cancelButton = $('#cancel-download'), progress = $('#model-progress'), modelMessage = $('#model-message'), refreshButton = $('#refresh-models')
+    let initialized = false, pending = null, models = [], download = null, disabledModels = new Set(), desiredModel = '', sequence = 0, polling = false, pollTimer = null, downloadPending = false, removing = false
+    const requests = new Map()
+    const send = data => parent.postMessage({channel,...data}, '*')
+    const size = bytes => (bytes / 1024 / 1024).toFixed(2) + ' MiB'
+    function status(text, error = false) { message.textContent = text; message.classList.toggle('error', error) }
+    function modelStatus(text, error = false) { modelMessage.textContent = text; modelMessage.classList.toggle('error', error) }
+    function fill(values) { maxSide.value = values.maxSideLen ?? 1600; threads.value = values.threads ?? 4; disabledModels = new Set(values.disabledModels ?? []); renderModels() }
+    function renderModels() {
+      const busy = download?.state === 'downloading' || downloadPending
+      const supported = $('#supported-models')
+      supported.replaceChildren(...models.filter(model => model.builtin || model.cached).map(model => {
+        const row = document.createElement('div'); row.className = 'model-row'; row.dataset.modelId = model.id
+        const label = document.createElement('label'), checkbox = document.createElement('input'), name = document.createElement('span'), detail = document.createElement('small')
+        checkbox.type = 'checkbox'; checkbox.value = model.id; checkbox.checked = model.installed && !disabledModels.has(model.id); checkbox.disabled = !model.installed || removing
+        name.textContent = model.name
+        detail.textContent = model.builtin ? '内置 · 此组语言共用一个模型' : !model.installed ? '文件不完整或已损坏，请重新下载' : size(model.bytes) + ' · 已下载'
+        name.append(detail); label.append(checkbox,name); row.append(label)
+        checkbox.addEventListener('change', () => { checkbox.checked ? disabledModels.delete(model.id) : disabledModels.add(model.id); renderModels(); status('语言勾选已修改，点击“保存设置”后生效。') })
+        if (!model.builtin) {
+          const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '清理'; remove.setAttribute('aria-label', '清理' + model.name); remove.disabled = busy || removing
+          remove.addEventListener('click', () => { removing = true; renderModels(); modelStatus('正在清理' + model.name + '…'); modelRequest('remove', model.id) })
+          row.append(remove)
+        }
+        return row
+      }))
+      const selected = models.filter(model => model.installed && !disabledModels.has(model.id)).length
+      $('#selection-summary').textContent = selected ? '已勾选 ' + selected + ' 个模型' : '请至少勾选一个可用模型。'
+      $('button[type=submit]').disabled = models.length > 0 && (!selected || removing)
+      const available = models.filter(model => !model.builtin && !model.installed)
+      if (!available.some(model => model.id === desiredModel)) desiredModel = available[0]?.id ?? ''
+      modelSelect.replaceChildren(...available.map(model => new Option(model.name + ' · ' + size(model.bytes), model.id)))
+      if (!available.length) modelSelect.add(new Option(models.length ? '所有可选模型均已下载' : '正在读取模型…', ''))
+      modelSelect.value = desiredModel; modelSelect.disabled = !available.length || removing
+      const selectedModel = available.find(model => model.id === desiredModel)
+      $('#model-description').textContent = selectedModel?.description ?? ''
+      downloadButton.disabled = !selectedModel || busy || removing
+      cancelButton.hidden = !busy; progress.hidden = !busy
+      progress.value = download?.total ? Math.min(100, 100 * download.downloaded / download.total) : 0
+      if (busy) {
+        const name = models.find(model => model.id === download?.modelId)?.name ?? '模型'
+        modelStatus('正在下载' + name + '：' + size(download?.downloaded ?? 0) + ' / ' + size(download?.total ?? selectedModel?.bytes ?? 0))
+      } else if (download?.state === 'failed') modelStatus(download.error || '下载失败，请重试。', true)
+      else if (download?.state === 'cancelled') modelStatus('下载已取消，可重新下载。')
+      else modelStatus('下载成功后会自动勾选，与已有语言一起识别。')
+    }
+    function modelRequest(action, modelId) { const requestId = 'models-' + (++sequence); requests.set(requestId,{action,modelId}); send({type:'models',requestId,action,modelId}) }
+    function pollModels() { if (polling) return; polling = true; modelRequest('list') }
+    function schedulePoll() { clearTimeout(pollTimer); if (downloadPending || download?.state === 'downloading') pollTimer = setTimeout(pollModels, 700) }
+    window.addEventListener('message', event => {
+      if (event.source !== parent || event.data?.channel !== channel) return
+      const data = event.data
+      if (data.type === 'init') {
+        document.documentElement.dataset.theme = data.theme
+        if (!initialized) { initialized = true; fill(data.values); fields.disabled = false; status('勾选项和识别参数保存后生效，已打开的贴图会重新识别。'); pollModels() }
+      } else if (data.type === 'theme') document.documentElement.dataset.theme = data.theme
+      else if (data.type === 'saved' && data.requestId === pending) { pending = null; fields.disabled = false; status(data.error || '设置已保存', !!data.error); if (data.error) pollModels() }
+      else if (data.type === 'models-result' && requests.has(data.requestId)) {
+        const {action,modelId} = requests.get(data.requestId); requests.delete(data.requestId)
+        if (action === 'list') polling = false
+        if (action === 'download') downloadPending = false
+        if (action === 'remove') removing = false
+        if (data.result) {
+          const previous = new Set(models.filter(model => model.installed).map(model => model.id))
+          models = data.result.models; download = data.result.download; refreshButton.hidden = true
+          for (const model of models) if (model.installed && model.enabled && !previous.has(model.id)) disabledModels.delete(model.id)
+          if (action === 'download') disabledModels.delete(modelId)
+          if (action === 'remove' && !models.some(model => model.installed && !disabledModels.has(model.id))) disabledModels.delete('builtin')
+        }
+        if (data.error && action === 'download' && download?.state === 'downloading') download = null
+        renderModels()
+        if (action === 'remove' && !data.error) modelStatus('下载文件已清理，需要时可重新下载。')
+        if (data.error) { modelStatus(data.error, true); refreshButton.hidden = false }
+        if (action === 'download') pollModels()
+        schedulePoll()
+      }
+    })
+    form.addEventListener('submit', event => {
+      event.preventDefault()
+      if (!initialized || pending || !form.reportValidity()) return
+      pending = String(Date.now()); fields.disabled = true; status('正在保存…')
+      const values = {maxSideLen:Number(maxSide.value),threads:Number(threads.value)}
+      if (disabledModels.size) values.disabledModels = [...disabledModels].sort()
+      send({type:'save',requestId:pending,values})
+    })
+    modelSelect.addEventListener('change', () => { desiredModel = modelSelect.value; renderModels() })
+    downloadButton.addEventListener('click', () => { if (downloadPending || download?.state === 'downloading' || !desiredModel) return; downloadPending = true; download = null; renderModels(); modelRequest('download', desiredModel); schedulePoll() })
+    cancelButton.addEventListener('click', () => modelRequest('cancel'))
+    refreshButton.addEventListener('click', pollModels)
+    $('#reset').addEventListener('click', () => { fill({}); status('已恢复默认值并勾选全部已下载模型，点击“保存设置”后生效。') })
+    window.addEventListener('pagehide', () => clearTimeout(pollTimer))
+    send({type:'ready'})
+  </script>
+</body>
+</html>

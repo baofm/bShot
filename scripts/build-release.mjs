@@ -1,0 +1,38 @@
+import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdir, open, readFile, writeFile, copyFile } from 'node:fs/promises'
+import { resolve, join } from 'node:path'
+
+if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('正式安装包构建目前支持 Windows x64')
+if (process.argv.length > 2) throw Error('用法：pnpm release:build')
+const root = resolve(import.meta.dirname, '..')
+const config = JSON.parse(await readFile(join(root, 'src-tauri/tauri.conf.json'), 'utf8'))
+const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+const cargo = await readFile(join(root, 'src-tauri/Cargo.toml'), 'utf8')
+if (config.version !== pkg.version || !cargo.includes(`version = "${pkg.version}"`)) throw Error('应用版本号不一致')
+const directory = join(root, 'artifacts/release')
+await mkdir(directory, { recursive: true })
+const overlay = join(directory, 'tauri.conf.json')
+await writeFile(overlay, JSON.stringify({ bundle: { active: true } }, null, 2) + '\n')
+const env = { ...process.env, CARGO_BUILD_TARGET: 'x86_64-pc-windows-msvc' }
+if (env.CARGO_TARGET_DIR) env.CARGO_TARGET_DIR = resolve(root, env.CARGO_TARGET_DIR)
+const log = await open(join(directory, 'build.log'), 'w')
+async function run(args) {
+  const child = spawn(process.execPath, args, { cwd: root, env, windowsHide: true, stdio: ['ignore', log.fd, log.fd] })
+  const code = await new Promise((ok, fail) => { child.once('error', fail); child.once('exit', ok) })
+  if (code !== 0) throw Error(`正式版构建失败（${code}），请查看 artifacts/release/build.log`)
+}
+console.log(`构建 bShot ${config.version} Windows x64 安装包，日志：artifacts/release/build.log`)
+try {
+  await run([join(root, 'scripts/prepare-recording.mjs')])
+  await run([join(root, 'node_modules/@tauri-apps/cli/tauri.js'), 'build', '--target', env.CARGO_BUILD_TARGET, '--bundles', 'nsis', '--config', overlay, '--', '--locked'])
+} finally { await log.close() }
+const target = env.CARGO_TARGET_DIR ?? join(root, 'target')
+const name = `bShot_${config.version}_x64-setup.exe`
+const installer = join(directory, name)
+await copyFile(join(target, env.CARGO_BUILD_TARGET, 'release/bundle/nsis', name), installer)
+const bytes = await readFile(installer)
+const sha256 = createHash('sha256').update(bytes).digest('hex')
+await writeFile(join(directory, 'SHA256SUMS.txt'), `${sha256}  ${name}\n`)
+await writeFile(join(directory, 'build.json'), JSON.stringify({ version: config.version, identifier: config.identifier, target: env.CARGO_BUILD_TARGET, installer, bytes: bytes.length, sha256, builtAt: new Date().toISOString() }, null, 2) + '\n')
+console.log(`安装包：${installer}（${(bytes.length / 1024 / 1024).toFixed(2)} MiB）`)

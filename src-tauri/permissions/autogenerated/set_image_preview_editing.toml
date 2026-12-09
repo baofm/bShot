@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-image-preview-editing"
+description = "Enables the set_image_preview_editing command without any pre-configured scope."
+commands.allow = ["set_image_preview_editing"]
+
+[[permission]]
+identifier = "deny-set-image-preview-editing"
+description = "Denies the set_image_preview_editing command without any pre-configured scope."
+commands.deny = ["set_image_preview_editing"]

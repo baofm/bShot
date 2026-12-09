@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-recording-preview-chunk"
+description = "Enables the recording_preview_chunk command without any pre-configured scope."
+commands.allow = ["recording_preview_chunk"]
+
+[[permission]]
+identifier = "deny-recording-preview-chunk"
+description = "Denies the recording_preview_chunk command without any pre-configured scope."
+commands.deny = ["recording_preview_chunk"]

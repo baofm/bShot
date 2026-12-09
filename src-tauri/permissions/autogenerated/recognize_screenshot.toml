@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-recognize-screenshot"
+description = "Enables the recognize_screenshot command without any pre-configured scope."
+commands.allow = ["recognize_screenshot"]
+
+[[permission]]
+identifier = "deny-recognize-screenshot"
+description = "Denies the recognize_screenshot command without any pre-configured scope."
+commands.deny = ["recognize_screenshot"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-translation-page"
+description = "Enables the get_translation_page command without any pre-configured scope."
+commands.allow = ["get_translation_page"]
+
+[[permission]]
+identifier = "deny-get-translation-page"
+description = "Denies the get_translation_page command without any pre-configured scope."
+commands.deny = ["get_translation_page"]

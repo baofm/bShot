@@ -1,0 +1,18 @@
+{
+  "identifier": "translation",
+  "description": "Restricted shell for the session-bound plugin translation page",
+  "local": true,
+  "webviews": [
+    "translation-*"
+  ],
+  "permissions": [
+    "allow-translation-source",
+    "allow-translate-text",
+    "allow-cancel-translation",
+    "allow-open-translation-settings",
+    "core:window:allow-close",
+    "allow-get-translation-page",
+    "allow-copy-translation",
+    "allow-open-translation-plugin-settings"
+  ]
+}

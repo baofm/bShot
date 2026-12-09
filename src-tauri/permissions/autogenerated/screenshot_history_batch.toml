@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-screenshot-history-batch"
+description = "Enables the screenshot_history_batch command without any pre-configured scope."
+commands.allow = ["screenshot_history_batch"]
+
+[[permission]]
+identifier = "deny-screenshot-history-batch"
+description = "Denies the screenshot_history_batch command without any pre-configured scope."
+commands.deny = ["screenshot_history_batch"]

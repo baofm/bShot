@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-translation-source"
+description = "Enables the translation_source command without any pre-configured scope."
+commands.allow = ["translation_source"]
+
+[[permission]]
+identifier = "deny-translation-source"
+description = "Denies the translation_source command without any pre-configured scope."
+commands.deny = ["translation_source"]

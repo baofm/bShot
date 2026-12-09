@@ -1,0 +1,26 @@
+{
+  "identifier": "screen",
+  "description": "屏幕交互选择覆盖窗口",
+  "local": true,
+  "webviews": [
+    "screen-*"
+  ],
+  "permissions": [
+    "allow-finish-screen-selection",
+    "allow-preview-screen-color",
+    "allow-screenshot-fonts",
+    "allow-read-frozen-screen",
+    "allow-show-frozen-screen",
+    "allow-refresh-frozen-screen",
+    "allow-get-frozen-screen-info",
+    "allow-prepare-screen-recording",
+    "allow-wait-for-frozen-capture",
+    "allow-detect-screenshot-control",
+    "allow-screenshot-scroll",
+    "allow-read-scroll-preview",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-output-screenshot",
+    "allow-encode-canvas-png"
+  ]
+}

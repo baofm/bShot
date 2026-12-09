@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-ocr-plugin-settings"
+description = "Enables the save_ocr_plugin_settings command without any pre-configured scope."
+commands.allow = ["save_ocr_plugin_settings"]
+
+[[permission]]
+identifier = "deny-save-ocr-plugin-settings"
+description = "Denies the save_ocr_plugin_settings command without any pre-configured scope."
+commands.deny = ["save_ocr_plugin_settings"]

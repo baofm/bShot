@@ -1,0 +1,18 @@
+[
+  {
+    "name": "pkgconf-2.3.0.tar.xz",
+    "url": "https://distfiles.ariadne.space/pkgconf/pkgconf-2.3.0.tar.xz",
+    "bytes": 316160,
+    "sha256": "3a9080ac51d03615e7c1910a0a2a8df08424892b5f13b0628a204d3fcce0ea8b",
+    "directory": "src/pkgconf",
+    "strip": 1
+  },
+  {
+    "name": "nasm-3.01.tar.xz",
+    "url": "https://www.nasm.us/pub/nasm/releasebuilds/3.01/nasm-3.01.tar.xz",
+    "bytes": 1499136,
+    "sha256": "b7324cbe86e767b65f26f467ed8b12ad80e124e3ccb89076855c98e43a9eddd4",
+    "directory": "src/nasm",
+    "strip": 1
+  }
+]

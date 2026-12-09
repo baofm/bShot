@@ -1,0 +1,50 @@
+[package]
+name = "bshot"
+version = "0.1.0"
+license = "MIT"
+default-run = "bshot"
+description = "Independent screenshot, annotation, pin and offline OCR tool"
+edition = "2024"
+rust-version = "1.90"
+
+[lib]
+name = "bshot_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+devtools = ["tauri/devtools"]
+desktop-review = ["devtools"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.4", features = [] }
+cc = "1"
+
+[dependencies]
+# Permissions are resolved from capabilities at build time; no runtime ACL edits.
+tauri = { version = "=2.12.5", default-features = false, features = ["wry", "compression", "common-controls-v6", "tray-icon", "unstable", "image-png", "macos-private-api"] }
+tauri-plugin-global-shortcut = "2.4.1"
+tauri-plugin-single-instance = "2.5.5"
+serde = { workspace = true, features = ["rc"] }
+serde_json = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true, features = ["macros", "sync", "time", "process", "io-util"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+rfd = "0.17.2"
+chrono = { workspace = true, features = ["serde"] }
+arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
+image = { workspace = true, features = ["bmp", "png", "jpeg", "webp", "gif"] }
+bshot-ocr-plugin-api = { workspace = true }
+resvg = { version = "0.47.0", default-features = false, features = ["raster-images", "text", "system-fonts", "memmap-fonts"] }
+base64 = "0.22"
+uuid = { workspace = true }
+tempfile = "3"
+png = "0.18"
+brotli-decompressor = "6.3"
+sha2 = { workspace = true }
+bshot-translation-plugin-api = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = "5.4.3"
+webview2-com = "=0.39.1"
+windows-core = "0.62"
+windows = { version = "0.61", features = ["ApplicationModel", "Win32_Foundation", "Win32_Globalization", "Win32_System_Diagnostics_Debug", "Win32_UI_Accessibility", "Win32_System_Variant", "Win32_System_Ole", "UI_Notifications", "Data_Xml_Dom", "Foundation", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_Media_Audio", "Win32_System_Performance", "Win32_Graphics_Dwm", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Registry", "Win32_System_JobObjects", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Shutdown"] }

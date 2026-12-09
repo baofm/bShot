@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-frozen-screen"
+description = "Enables the read_frozen_screen command without any pre-configured scope."
+commands.allow = ["read_frozen_screen"]
+
+[[permission]]
+identifier = "deny-read-frozen-screen"
+description = "Denies the read_frozen_screen command without any pre-configured scope."
+commands.deny = ["read_frozen_screen"]

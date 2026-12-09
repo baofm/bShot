@@ -1,0 +1,18 @@
+{
+  "identifier": "screenshot-editor",
+  "description": "内置截图编辑窗口只读写自己的图片会话",
+  "local": true,
+  "webviews": [
+    "screenshot-editor-*"
+  ],
+  "permissions": [
+    "allow-get-screenshot-editor",
+    "allow-screenshot-fonts",
+    "allow-read-screenshot-image",
+    "allow-output-screenshot",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-close",
+    "allow-encode-canvas-png"
+  ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pin-close-confirmation"
+description = "Enables the pin_close_confirmation command without any pre-configured scope."
+commands.allow = ["pin_close_confirmation"]
+
+[[permission]]
+identifier = "deny-pin-close-confirmation"
+description = "Denies the pin_close_confirmation command without any pre-configured scope."
+commands.deny = ["pin_close_confirmation"]

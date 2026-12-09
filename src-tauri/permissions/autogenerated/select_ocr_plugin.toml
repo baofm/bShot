@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-select-ocr-plugin"
+description = "Enables the select_ocr_plugin command without any pre-configured scope."
+commands.allow = ["select_ocr_plugin"]
+
+[[permission]]
+identifier = "deny-select-ocr-plugin"
+description = "Denies the select_ocr_plugin command without any pre-configured scope."
+commands.deny = ["select_ocr_plugin"]

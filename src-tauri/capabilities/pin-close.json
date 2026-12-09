@@ -1,0 +1,7 @@
+{
+  "identifier": "pin-close",
+  "description": "Confirm or cancel closing only the owning pinned image",
+  "local": true,
+  "webviews": ["pin-close-*"],
+  "permissions": ["allow-pin-close-confirmation"]
+}

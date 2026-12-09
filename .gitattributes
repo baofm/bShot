@@ -1,0 +1,17 @@
+# Keep source line endings stable across Windows and macOS checkouts.
+* text=auto eol=lf
+
+# FFmpeg build recipes run through Bash.
+scripts/ffmpeg/*.sh text eol=lf
+
+# Preserve whitespace in the bundled upstream license texts.
+src-tauri/resources/ffmpeg/THIRD_PARTY_LICENSES.txt -whitespace
+src-tauri/resources/ffmpeg/macos-*-THIRD-PARTY-LICENSES.txt -whitespace
+
+# Unified diffs contain mandatory single-space context lines.
+vendor/*/bshot.patch -whitespace
+
+# Preserve upstream notices and the OCR dictionary's literal space entry.
+licenses/** -whitespace
+vendor/wry/SECURITY.md -whitespace
+plugins/paddle-ocr/models/ppocr_keys_v5.txt -text -whitespace

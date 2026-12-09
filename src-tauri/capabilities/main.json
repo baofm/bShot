@@ -1,0 +1,27 @@
+{
+  "identifier": "main",
+  "description": "Standalone screenshot controls and settings",
+  "local": true,
+  "webviews": [
+    "main"
+  ],
+  "permissions": [
+    "allow-app-action",
+    "allow-get-app-info",
+    "allow-save-settings",
+    "allow-settings-backup",
+    "allow-get-ocr-plugins",
+    "allow-install-ocr-plugin",
+    "allow-select-ocr-plugin",
+    "allow-remove-ocr-plugin",
+    "allow-open-ocr-plugin-settings",
+    "allow-get-translation-settings",
+    "allow-save-translation-settings",
+    "allow-set-shortcut-recording",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-install-translation-plugin",
+    "allow-remove-translation-plugin",
+    "allow-open-translation-plugin-settings"
+  ]
+}

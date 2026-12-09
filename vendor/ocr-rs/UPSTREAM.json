@@ -1,0 +1,136 @@
+{
+  "repository": "https://github.com/zibo-chen/ocr-rs",
+  "revision": "f838a085c39beb722a315727ec13a90eed496f2c",
+  "files": [
+    {
+      "path": "Cargo.toml",
+      "gitBlob": "0c1e0808aeda90cb2f1f68e69459c9bf6b93e1e3",
+      "sha256": "fdd9ffaeb8f863cfc5b9ac30c7cc58585044c1c8e283fa5165a4e55b509effa4"
+    },
+    {
+      "path": "LICENSE",
+      "gitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "README.md",
+      "gitBlob": "b5a9cee5d05dc2b4a5b41909705461f1f3e246fc",
+      "sha256": "cee54c2001f3c592325bbc788f0729c137b70ffc0b1fc95a4705219d62e3fa23"
+    },
+    {
+      "path": "benches/bench_metrics.rs",
+      "gitBlob": "1230f8ccf73fea0130aecabfb531ff3d34e55cfd",
+      "sha256": "5a4eb14a96ffae5985e739c1705bd49184ceedb410d66d121769157b8aeef52e"
+    },
+    {
+      "path": "build.rs",
+      "gitBlob": "8fe8009f9ac33f42abb9effa9d0f3b3a06a1689a",
+      "sha256": "f3cadb32b9b4eb88d54acf09e7c69331a2bc64c6d44e130e722132dd48e216fe"
+    },
+    {
+      "path": "build_support.rs",
+      "gitBlob": "74518884fbd4190e4a2d8add8c2405626bf581ae",
+      "sha256": "ec32fe38f165acf5e6e8b3b0eefbdcb6bdfd9091416a1edb0b1a578f4897ce18"
+    },
+    {
+      "path": "cpp/include/mnn_wrapper.h",
+      "gitBlob": "4282e5db46f7c3d36ff2d04a5d584ab09582a385",
+      "sha256": "d28a64b314d2fb36f55f2f9844d33efbf9a1ed49d3c1eb0c30c7c37ca966535e"
+    },
+    {
+      "path": "cpp/src/mnn_wrapper.cpp",
+      "gitBlob": "f2773252cc2fc1325831c11c9cb4fbc4165ff469",
+      "sha256": "d58802fa4f8012093a156a0b187a0f22eb64350d8d897e2fac35003d4ed49be4"
+    },
+    {
+      "path": "examples/advanced.rs",
+      "gitBlob": "f30bfb0ebc5b57c5de7e5281e0a7fe550b07a754",
+      "sha256": "bbd688bdfe6b2f650589e893c1e1a050137041e71f9f4a5964cd5a5851677034"
+    },
+    {
+      "path": "examples/benchmark_backends.rs",
+      "gitBlob": "a5fa069ac27aceacef86de1355efae0f7f412273",
+      "sha256": "a30c6d7338493225d5cb1817e280db2f3a730be187077b51a4f43b691171d575"
+    },
+    {
+      "path": "examples/debug_det.rs",
+      "gitBlob": "0d3e1070feb4138235d56b8476a470e4f46f34ff",
+      "sha256": "543453cb8ff2b74739e97656c0e19d94d3ac4ba39911a136608f942790a57d37"
+    },
+    {
+      "path": "examples/debug_ocr.rs",
+      "gitBlob": "39c200d0b01599cdc36507ea3cbdc1e94baf882a",
+      "sha256": "f4ca2ab1c4e62d5cb673eaf5299d32634920cc0e509b3bf549d9092bb0528b14"
+    },
+    {
+      "path": "examples/debug_rec.rs",
+      "gitBlob": "ac170e8b735b9ed638d9023e925b2767e83283da",
+      "sha256": "6a4a661e8c456408514bebd0cd9458ae88f00ac8434ed48e304d160f038b14c2"
+    },
+    {
+      "path": "examples/gpu_inference.rs",
+      "gitBlob": "d4f13e03fbaf996b986754dd16340e4d1b69e814",
+      "sha256": "a8a4fdefe8202bcbe976e9d6226dbc212c848dae1f2b285bf87ac7617e572d03"
+    },
+    {
+      "path": "examples/optimized_batch.rs",
+      "gitBlob": "b73b6ea8b20d4ccf33dffea36cdc50dcf218ed9d",
+      "sha256": "517fbe0901417402a806e11b2e1c628e235de6f683d0dda91fcc3cec9131973b"
+    },
+    {
+      "path": "examples/visualize_det.rs",
+      "gitBlob": "2de5c9fdf2285e99736814c8fc76a5429da161a6",
+      "sha256": "8a01142b1a083b67c381c9004e4ba29208711ad2c7322b8eea22197376347985"
+    },
+    {
+      "path": "src/det.rs",
+      "gitBlob": "ce2efa8975776eca8016f2060472f8f5cb72747d",
+      "sha256": "072fb906343eca9dd8b5265eb92b8a6fd24fc9279954b0f9e900cc657a72d12f"
+    },
+    {
+      "path": "src/engine.rs",
+      "gitBlob": "b6213ed17ec0b274f388644d4fae4a7f2cffafed",
+      "sha256": "a4f0de3a70100d77e031105805f692ae98435797ae9c4d001e74af80c272b01f"
+    },
+    {
+      "path": "src/error.rs",
+      "gitBlob": "fb5ecb49901566ecfcf6200d99c009b8f2e75fdf",
+      "sha256": "3d7ae82fecbb02933f7785ab903a9dd68a5d3ff7e28f9bc6381c6aada8e4d432"
+    },
+    {
+      "path": "src/lib.rs",
+      "gitBlob": "4f43a7ec776030df762e99b6edb7c0bad1bdc3ea",
+      "sha256": "cb4eb65f61632ea3c577a3770ab22cbab2aff222dc1278e7010477e9e54d46eb"
+    },
+    {
+      "path": "src/mnn/docsrs_stub.rs",
+      "gitBlob": "d79df560d48ff1dcc0840dadeae0c92743908231",
+      "sha256": "4e836f940bacc0212e3de6ff06f56c657715220eae04d53591d2e14fb838555d"
+    },
+    {
+      "path": "src/mnn/mod.rs",
+      "gitBlob": "0355c47c4f15a177d02cb7091c8de83123583005",
+      "sha256": "dc218f4ad0bf8dbca3f899aa007b1a49fda1bf5af40f2fe4bb5b6771a89d6e69"
+    },
+    {
+      "path": "src/ori.rs",
+      "gitBlob": "5f8b56f367d5f16328fce9a6a6a743b81658ba04",
+      "sha256": "a83b2e8227132f3e70b38c5834b69a7917f6d6abe472a407e46f3018c54e9ef3"
+    },
+    {
+      "path": "src/postprocess.rs",
+      "gitBlob": "25790fad02c036cc349a715afc224b6e8b2dcf6c",
+      "sha256": "aa8bed138d04dcf1be9ac7534b217b5e7172c0ca94ca8ef5b7f71f81cb98ef42"
+    },
+    {
+      "path": "src/preprocess.rs",
+      "gitBlob": "0041a3e743349c850bea864660831d8d2bd9df85",
+      "sha256": "7da591e98ad6d6d62d8e1cfef9cfe1cb787f9d19989183154f6a1b080d6eea16"
+    },
+    {
+      "path": "src/rec.rs",
+      "gitBlob": "e75b12e42b168c3502d1f9ce0635f7d2de9a775d",
+      "sha256": "75f13069b3198dc6d446372dea70fa515c8388f5c4f21288532202d888bc56f1"
+    }
+  ]
+}

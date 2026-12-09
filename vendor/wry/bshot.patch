@@ -1,0 +1,134 @@
+--- a/src/webview2/drag_drop.rs
++++ b/src/webview2/drag_drop.rs
+@@ -7,7 +7,7 @@
+ use crate::DragDropEvent;
+ 
+ use std::{
+-  cell::UnsafeCell,
++  cell::{RefCell, UnsafeCell},
+   ffi::OsString,
+   os::{raw::c_void, windows::ffi::OsStringExt},
+   path::PathBuf,
+@@ -35,21 +35,30 @@
+   core::{BOOL, implement},
+ };
+ 
+-#[derive(Default)]
+ pub(crate) struct DragDropController {
+-  drop_targets: Vec<IDropTarget>,
++  hwnd: HWND,
++  handler: Rc<dyn Fn(DragDropEvent) -> bool>,
++  drop_targets: RefCell<Vec<IDropTarget>>,
+ }
+ 
+ impl DragDropController {
+   #[inline]
+   pub(crate) fn new(hwnd: HWND, handler: Box<dyn Fn(DragDropEvent) -> bool>) -> Self {
+-    let mut controller = DragDropController::default();
+-
+-    let handler = Rc::new(handler);
++    let controller = Self {
++      hwnd,
++      handler: Rc::new(handler),
++      drop_targets: RefCell::new(Vec::new()),
++    };
++    controller.refresh();
++    controller
++  }
++
++  pub(crate) fn refresh(&self) {
++    self.drop_targets.borrow_mut().clear();
+ 
+     // Enumerate child windows to find the WebView2 "window" and override!
+     {
+-      let mut callback = |hwnd| controller.inject_in_hwnd(hwnd, handler.clone());
++      let mut callback = |hwnd| self.inject_in_hwnd(hwnd, self.handler.clone());
+       let mut trait_obj: &mut dyn FnMut(HWND) -> bool = &mut callback;
+       let closure_pointer_pointer: *mut c_void = unsafe { std::mem::transmute(&mut trait_obj) };
+       let lparam = LPARAM(closure_pointer_pointer as _);
+@@ -59,19 +68,17 @@
+           closure(hwnd).into()
+         }
+       }
+-      let _ = unsafe { EnumChildWindows(Some(hwnd), Some(enumerate_callback), lparam) };
+-    }
+-
+-    controller
++      let _ = unsafe { EnumChildWindows(Some(self.hwnd), Some(enumerate_callback), lparam) };
++    }
+   }
+ 
+   #[inline]
+-  fn inject_in_hwnd(&mut self, hwnd: HWND, handler: Rc<dyn Fn(DragDropEvent) -> bool>) -> bool {
++  fn inject_in_hwnd(&self, hwnd: HWND, handler: Rc<dyn Fn(DragDropEvent) -> bool>) -> bool {
+     let drag_drop_target: IDropTarget = DragDropTarget::new(hwnd, handler).into();
+     if unsafe { RevokeDragDrop(hwnd) } != Err(DRAGDROP_E_INVALIDHWND.into())
+       && unsafe { RegisterDragDrop(hwnd, &drag_drop_target) }.is_ok()
+     {
+-      self.drop_targets.push(drag_drop_target);
++      self.drop_targets.borrow_mut().push(drag_drop_target);
+     }
+ 
+     true
+--- a/src/webview2/mod.rs
++++ b/src/webview2/mod.rs
+@@ -70,7 +70,7 @@
+   // Store FileDropController in here to make sure it gets dropped when
+   // the webview gets dropped, otherwise we'll have a memory leak
+   #[allow(dead_code)]
+-  drag_drop_controller: Option<DragDropController>,
++  drag_drop_controller: Option<Rc<DragDropController>>,
+ }
+ 
+ impl Drop for InnerWebView {
+@@ -79,7 +79,9 @@
+     if self.is_child {
+       let _ = unsafe { DestroyWindow(self.hwnd) };
+     }
+-    unsafe { Self::dettach_parent_subclass(*self.parent.borrow()) }
++    if !self.is_child {
++      unsafe { Self::dettach_parent_subclass(*self.parent.borrow()) }
++    }
+   }
+ }
+ 
+@@ -166,8 +168,23 @@
+           .cast::<ICoreWebView2Controller4>()
+           .and_then(|c| c.SetAllowExternalDrop(false));
+       }
+-      DragDropController::new(hwnd, handler)
++      Rc::new(DragDropController::new(hwnd, handler))
+     });
++
++    if let Some(drop_controller) = &drag_drop_controller {
++      let drop_controller = drop_controller.clone();
++      let mut token = 0;
++      unsafe {
++        webview.add_NavigationCompleted(
++          &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
++            // Chromium creates additional child HWNDs after controller initialization.
++            drop_controller.refresh();
++            Ok(())
++          })),
++          &mut token,
++        )?;
++      }
++    }
+ 
+     let w = Self {
+       id,
+@@ -1871,13 +1888,10 @@
+       if !self.is_child {
+         Self::dettach_parent_subclass(*self.parent.borrow());
+         Self::attach_parent_subclass(parent, &self.controller);
+-
+-        *self.parent.borrow_mut() = parent;
+-
+         let parent_bounds = Self::parent_bounds(parent)?;
+-
+         self.set_bounds_inner(parent_bounds, (0, 0).into())?;
+       }
++      *self.parent.borrow_mut() = parent;
+     }
+ 
+     Ok(())

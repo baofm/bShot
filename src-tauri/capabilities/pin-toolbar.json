@@ -1,0 +1,14 @@
+{
+  "identifier": "pin-toolbar",
+  "description": "Only exchange toolbar commands with the owning pinned image",
+  "local": true,
+  "webviews": [
+    "pin-toolbar-*"
+  ],
+  "permissions": [
+    "allow-image-preview-toolbar",
+    "allow-screenshot-fonts",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

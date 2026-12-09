@@ -1,0 +1,26 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "image-preview",
+  "description": "Controls limited to the image shown in this floating preview",
+  "local": true,
+  "webviews": [
+    "image-preview-*"
+  ],
+  "permissions": [
+    "allow-get-image-preview",
+    "allow-pin-opacity",
+    "allow-recognize-pin-text",
+    "allow-pin-selection-menu",
+    "allow-set-image-preview-editing",
+    "allow-get-screenshot-editor",
+    "allow-read-screenshot-image",
+    "allow-output-screenshot",
+    "allow-read-image-preview",
+    "allow-show-image-preview-menu",
+    "allow-preview-image-action",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-image-preview-toolbar",
+    "allow-encode-canvas-png"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "app": {
+    "macOSPrivateApi": true
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "infoPlist": "Info.plist"
+    },
+    "resources": [
+      "resources/ffmpeg/macos-*-LICENSE.txt",
+      "resources/ffmpeg/macos-*-THIRD-PARTY-LICENSES.txt",
+      "resources/ffmpeg/MACOS-NOTICE.txt",
+      "../licenses/reqwest/LICENSE-MIT",
+      "../licenses/reqwest/LICENSE-APACHE",
+      "../licenses/md-5/LICENSE-MIT",
+      "../licenses/md-5/LICENSE-APACHE"
+    ]
+  }
+}

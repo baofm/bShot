@@ -1,0 +1,49 @@
+{
+  "version": "9.1-bshot-minimal-1",
+  "assets": [
+    {
+      "name": "w64devkit-x64-2.12.0.7z.exe",
+      "url": "https://github.com/skeeto/w64devkit/releases/download/v2.12.0/w64devkit-x64-2.12.0.7z.exe",
+      "api": "https://api.github.com/repos/skeeto/w64devkit/releases/assets/833966976",
+      "bytes": 69533216,
+      "sha256": "1d4842404cc394b15e49978707e8995c8ba29da366bcd2c34561381ddd556d5e",
+      "directory": "tools",
+      "probe": "w64devkit/bin/gcc.exe"
+    },
+    {
+      "name": "nasm-3.01-win64.zip",
+      "url": "https://www.nasm.us/pub/nasm/releasebuilds/3.01/win64/nasm-3.01-win64.zip",
+      "bytes": 594502,
+      "sha256": "e0ba5157007abc7b1a65118a96657a961ddf55f7e3f632ee035366dfce039ca4",
+      "directory": "tools",
+      "probe": "nasm-3.01/nasm.exe"
+    },
+    {
+      "name": "ffmpeg-9.1.tar.xz",
+      "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+      "bytes": 12557532,
+      "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433",
+      "directory": "src/ffmpeg",
+      "strip": 1,
+      "probe": "configure"
+    },
+    {
+      "name": "x264-31e19f92.tar.gz",
+      "url": "https://codeload.github.com/mirror/x264/tar.gz/31e19f92f00c7003fa115047ce50978bc98c3a0d",
+      "bytes": 943381,
+      "sha256": "d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9",
+      "directory": "src/x264",
+      "strip": 1,
+      "probe": "configure"
+    },
+    {
+      "name": "libwebp-1.6.0.tar.gz",
+      "url": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz",
+      "bytes": 4296070,
+      "sha256": "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564",
+      "directory": "src/libwebp",
+      "strip": 1,
+      "probe": "CMakeLists.txt"
+    }
+  ]
+}

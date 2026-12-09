@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-paddle-model-action"
+description = "Enables the paddle_model_action command without any pre-configured scope."
+commands.allow = ["paddle_model_action"]
+
+[[permission]]
+identifier = "deny-paddle-model-action"
+description = "Denies the paddle_model_action command without any pre-configured scope."
+commands.deny = ["paddle_model_action"]

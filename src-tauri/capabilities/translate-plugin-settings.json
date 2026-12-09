@@ -1,0 +1,13 @@
+{
+  "identifier": "translate-plugin-settings",
+  "description": "Translation plugin settings access is bound to its native window",
+  "local": true,
+  "webviews": [
+    "translate-plugin-settings-*"
+  ],
+  "permissions": [
+    "allow-get-translation-plugin-settings",
+    "allow-save-translation-plugin-settings",
+    "core:window:allow-close"
+  ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wait-for-frozen-capture"
+description = "Enables the wait_for_frozen_capture command without any pre-configured scope."
+commands.allow = ["wait_for_frozen_capture"]
+
+[[permission]]
+identifier = "deny-wait-for-frozen-capture"
+description = "Denies the wait_for_frozen_capture command without any pre-configured scope."
+commands.deny = ["wait_for_frozen_capture"]

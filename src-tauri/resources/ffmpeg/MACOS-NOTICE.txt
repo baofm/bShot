@@ -1,0 +1,17 @@
+macOS 录屏导出使用从固定源码构建的精简 FFmpeg 9.1，作为独立进程运行。
+源码、字节数和 SHA-256：scripts/ffmpeg/sources.json
+macOS 构建工具源码校验：scripts/ffmpeg/macos-tools.json
+可重复执行的构建：node scripts/build-ffmpeg.mjs（目标架构的 Mac，Xcode Command Line Tools）
+原生构建配方：scripts/ffmpeg/build-macos.sh
+
+仅保留应用导出所需的 MP4/H.264/AAC、GIF、动态 WebP，RGBA/MJPEG/PCM 输入和相关滤镜。
+不提供网络协议、采集设备或通用媒体解码；屏幕和音频采集由 ScreenCaptureKit 完成。
+x264 和 libwebp 静态链接；只动态依赖 macOS 系统库。最低系统版本 14.0。
+FFmpeg 以 --enable-gpl --enable-version3 构建，对应 GPLv3 许可证随应用提供。
+macos-<架构>-THIRD-PARTY-LICENSES.txt 包含 x264、libwebp 的许可证、专利授权和作者声明。
+FFmpeg 源码：https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+x264 源码：https://codeload.github.com/mirror/x264/tar.gz/31e19f92f00c7003fa115047ce50978bc98c3a0d
+libwebp 源码：https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
+
+构建日志、完整配置和制品摘要保存在 artifacts/ffmpeg-minimal/macos-<架构>/。
+本地测试程序使用临时本地签名；尚未进行正式分发签名、公证。

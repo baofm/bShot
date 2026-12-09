@@ -1,0 +1,11 @@
+{
+  "identifier": "ocr-plugin-settings",
+  "description": "Plugin settings shell can read and save only its assigned plugin configuration",
+  "local": true,
+  "webviews": ["ocr-plugin-settings-*"],
+  "permissions": [
+    "allow-get-ocr-plugin-settings",
+    "allow-save-ocr-plugin-settings",
+    "core:window:allow-close"
+  ]
+}

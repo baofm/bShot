@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>NSMicrophoneUsageDescription</key><string>bShot 在您开启麦克风录制时采集声音，并保存到本次录屏。</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>

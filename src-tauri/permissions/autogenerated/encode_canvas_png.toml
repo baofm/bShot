@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-encode-canvas-png"
+description = "Enables the encode_canvas_png command without any pre-configured scope."
+commands.allow = ["encode_canvas_png"]
+
+[[permission]]
+identifier = "deny-encode-canvas-png"
+description = "Denies the encode_canvas_png command without any pre-configured scope."
+commands.deny = ["encode_canvas_png"]

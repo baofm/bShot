@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-screenshot-collage"
+description = "Enables the screenshot_collage command without any pre-configured scope."
+commands.allow = ["screenshot_collage"]
+
+[[permission]]
+identifier = "deny-screenshot-collage"
+description = "Denies the screenshot_collage command without any pre-configured scope."
+commands.deny = ["screenshot_collage"]

@@ -1,0 +1,15 @@
+[package]
+name = "bshot-ocr-paddle"
+version = "0.4.0"
+edition = "2024"
+rust-version = "1.90"
+
+[dependencies]
+bshot-ocr-plugin-api = { workspace = true }
+serde_json = { workspace = true }
+serde = { workspace = true }
+image = { workspace = true, features = ["png"] }
+ocr-rs = { path = "../../vendor/ocr-rs" }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+ocr-rs = { path = "../../vendor/ocr-rs", features = ["mnn-static"] }

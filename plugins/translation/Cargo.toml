@@ -1,0 +1,15 @@
+[package]
+name = "bshot-translation"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bshot-translation-plugin-api = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+sha2 = { workspace = true }
+md-5 = "=0.10.6"
+uuid = { workspace = true }
+chrono = { workspace = true }

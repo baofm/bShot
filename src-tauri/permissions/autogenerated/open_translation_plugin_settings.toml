@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-translation-plugin-settings"
+description = "Enables the open_translation_plugin_settings command without any pre-configured scope."
+commands.allow = ["open_translation_plugin_settings"]
+
+[[permission]]
+identifier = "deny-open-translation-plugin-settings"
+description = "Denies the open_translation_plugin_settings command without any pre-configured scope."
+commands.deny = ["open_translation_plugin_settings"]

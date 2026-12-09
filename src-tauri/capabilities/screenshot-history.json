@@ -1,0 +1,17 @@
+{
+  "identifier": "screenshot-history",
+  "description": "内置截图历史管理窗口",
+  "local": true,
+  "webviews": [
+    "screenshot-history"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-screenshot-history",
+    "allow-read-screenshot-thumbnail",
+    "allow-screenshot-history-action",
+    "allow-screenshot-history-batch",
+    "allow-screenshot-collage"
+  ]
+}

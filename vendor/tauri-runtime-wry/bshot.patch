@@ -1,0 +1,273 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1161,9 +1161,12 @@
+   }
+ 
+   fn icon(mut self, icon: Icon) -> Result<Self> {
+-    self.inner = self
+-      .inner
+-      .with_window_icon(Some(TaoIcon::try_from(icon)?.0));
++    let icon = TaoIcon::try_from(icon)?.0;
++    self.inner = self.inner.with_window_icon(Some(icon.clone()));
++    #[cfg(windows)]
++    {
++      self.inner = self.inner.with_taskbar_icon(Some(icon));
++    }
+     Ok(self)
+   }
+ 
+@@ -1667,17 +1670,24 @@
+ 
+   fn reparent(&self, window_id: WindowId) -> Result<()> {
+     let mut current_window_id = self.window_id.lock().unwrap();
++    let previous_window_id = *current_window_id;
+     let (tx, rx) = channel();
+-    self.context.send_user_message(Message::Webview(
+-      *current_window_id,
++    *current_window_id = window_id;
++    if let Err(error) = self.context.send_user_message(Message::Webview(
++      previous_window_id,
+       self.webview_id,
+       WebviewMessage::Reparent(window_id, tx),
+-    ))?;
+-
+-    rx.recv().unwrap()?;
+-
+-    *current_window_id = window_id;
+-    Ok(())
++    )) {
++      *current_window_id = previous_window_id;
++      return Err(error);
++    }
++    // SetParent can synchronously dispatch focus callbacks which also read this ID.
++    drop(current_window_id);
++    let result = rx.recv().map_err(|_| Error::FailedToReceiveMessage)?;
++    if result.is_err() {
++      *self.window_id.lock().unwrap() = previous_window_id;
++    }
++    result
+   }
+ 
+   fn cookies_for_url(&self, url: Url) -> Result<Vec<Cookie<'static>>> {
+@@ -2378,6 +2388,8 @@
+   // the key of the WebContext if it's not shared
+   context_key: Option<PathBuf>,
+   bounds: Arc<Mutex<Option<WebviewBounds>>>,
++  #[cfg(windows)]
++  focused_window: Arc<Mutex<Arc<Mutex<FocusState>>>>,
+ }
+ 
+ impl Deref for WebviewWrapper {
+@@ -3461,7 +3473,9 @@
+             window.set_focusable(focusable);
+           }
+           WindowMessage::SetIcon(icon) => {
+-            window.set_window_icon(Some(icon));
++            window.set_window_icon(Some(icon.clone()));
++            #[cfg(windows)]
++            window.set_taskbar_icon(Some(icon));
+           }
+           #[allow(unused_variables)]
+           WindowMessage::SetSkipTaskbar(skip) => {
+@@ -3585,6 +3599,19 @@
+         target_os = "openbsd"
+       ))]
+       if let WebviewMessage::Reparent(new_parent_window_id, tx) = webview_message {
++        let destination = windows.0.borrow().get(&new_parent_window_id).and_then(|w| {
++          w.inner.clone().map(|window| {
++            #[cfg(windows)]
++            let focus = w.focused_webview.clone();
++            #[cfg(not(windows))]
++            let focus = ();
++            (window, focus)
++          })
++        });
++        let Some((new_parent_window, _destination_focus)) = destination else {
++          let _ = tx.send(Err(Error::WindowNotFound));
++          return;
++        };
+         let webview_handle = windows.0.borrow_mut().get_mut(&window_id).and_then(|w| {
+           w.webviews
+             .iter()
+@@ -3593,11 +3620,6 @@
+         });
+ 
+         if let Some(webview) = webview_handle {
+-          if let Some((Some(new_parent_window), new_parent_window_webviews)) = windows
+-            .0
+-            .borrow_mut()
+-            .get_mut(&new_parent_window_id)
+-            .map(|w| (w.inner.clone(), &mut w.webviews))
+           {
+             #[cfg(target_os = "macos")]
+             let reparent_result = {
+@@ -3624,17 +3646,42 @@
+ 
+             match reparent_result {
+               Ok(_) => {
+-                new_parent_window_webviews.push(webview);
+-                tx.send(Ok(())).unwrap();
++                #[cfg(windows)]
++                {
++                  let mut owner = webview.focused_window.lock().unwrap();
++                  let mut old_focus = owner.lock().unwrap();
++                  if matches!(&*old_focus, FocusState::WebviewFocused { webview_label } if webview_label == &webview.label)
++                    || matches!(&*old_focus, FocusState::Blured { last_focused_webview_label: Some(label) } if label == &webview.label)
++                  {
++                    *old_focus = FocusState::default();
++                  }
++                  drop(old_focus);
++                  *owner = _destination_focus;
++                }
++                #[cfg(windows)]
++                if new_parent_window.is_resizable() && !new_parent_window.is_decorated() {
++                  undecorated_resizing::attach_resize_handler(
++                    new_parent_window.hwnd(),
++                    new_parent_window.has_undecorated_shadow(),
++                  );
++                }
++                if let Some(destination) = windows.0.borrow_mut().get_mut(&new_parent_window_id) {
++                  destination.has_children.store(true, Ordering::Relaxed);
++                  destination.webviews.push(webview);
++                }
++                let _ = tx.send(Ok(()));
+               }
+               Err(e) => {
+                 log::error!("failed to reparent webview: {e}");
+-                tx.send(Err(Error::FailedToSendMessage)).unwrap();
++                if let Some(source) = windows.0.borrow_mut().get_mut(&window_id) {
++                  source.webviews.push(webview);
++                }
++                let _ = tx.send(Err(Error::FailedToSendMessage));
+               }
+             }
+           }
+         } else {
+-          tx.send(Err(Error::FailedToSendMessage)).unwrap();
++          let _ = tx.send(Err(Error::FailedToSendMessage));
+         }
+ 
+         return;
+@@ -4593,16 +4640,20 @@
+   #[cfg(windows)]
+   let focused_webview = Arc::new(Mutex::new(FocusState::default()));
+ 
+-  #[cfg(feature = "unstable")]
++  // bShot uses standalone WebviewWindows on macOS. Keep their primary view
++  // as window content even when the unstable APIs are enabled: Wry's child
++  // view workaround suppresses Command key events and bypasses the menu
++  // responder chain. Explicitly added child views still use WindowChild.
++  #[cfg(all(feature = "unstable", not(target_os = "macos")))]
+   let has_children = webview.is_some();
+-  #[cfg(not(feature = "unstable"))]
++  #[cfg(any(not(feature = "unstable"), target_os = "macos"))]
+   let has_children = false;
+ 
+   if let Some(webview) = webview {
+     webviews.push(create_webview(
+-      #[cfg(feature = "unstable")]
++      #[cfg(all(feature = "unstable", not(target_os = "macos")))]
+       WebviewKind::WindowChild,
+-      #[cfg(not(feature = "unstable"))]
++      #[cfg(any(not(feature = "unstable"), target_os = "macos"))]
+       WebviewKind::WindowContent,
+       &window,
+       Arc::new(Mutex::new(window_id)),
+@@ -5212,12 +5263,15 @@
+       target_os = "openbsd"
+     ))]
+     undecorated_resizing::attach_resize_handler(&webview);
+-    #[cfg(windows)]
+-    if window.is_resizable() && !window.is_decorated() {
+-      undecorated_resizing::attach_resize_handler(window.hwnd(), window.has_undecorated_shadow());
+-    }
+-  }
+-
++  }
++  // Child WebViews also fill frameless windows and need native resize hit areas.
++  #[cfg(windows)]
++  if window.is_resizable() && !window.is_decorated() {
++    undecorated_resizing::attach_resize_handler(window.hwnd(), window.has_undecorated_shadow());
++  }
++
++  #[cfg(windows)]
++  let focused_window = Arc::new(Mutex::new(focused_webview));
+   #[cfg(windows)]
+   {
+     let controller = webview.controller();
+@@ -5227,7 +5281,7 @@
+       window_id.clone(),
+       id,
+       context.proxy.clone(),
+-      focused_webview,
++      focused_window.clone(),
+       label.clone(),
+       &controller,
+       &mut token,
+@@ -5266,6 +5320,8 @@
+       web_context_key
+     },
+     bounds: Arc::new(Mutex::new(webview_bounds)),
++    #[cfg(windows)]
++    focused_window,
+   })
+ }
+ 
+@@ -5337,7 +5393,7 @@
+   window_id: Arc<Mutex<WindowId>>,
+   id: u32,
+   proxy: TaoEventLoopProxy<Message<T>>,
+-  focused_webview: Arc<Mutex<FocusState>>,
++  focused_window: Arc<Mutex<Arc<Mutex<FocusState>>>>,
+   label: String,
+   controller: &ICoreWebView2Controller,
+   token: &mut i64,
+@@ -5345,11 +5401,12 @@
+   let label_ = label.clone();
+   let window_id_ = window_id.clone();
+   let proxy_clone = proxy.clone();
+-  let focused_webview_ = focused_webview.clone();
++  let focused_window_ = focused_window.clone();
+   if let Err(error) = unsafe {
+     controller.add_GotFocus(
+       &FocusChangedEventHandler::create(Box::new(move |_, _| {
+-        let mut focused_webview = focused_webview_.lock().unwrap();
++        let owner = focused_window_.lock().unwrap().clone();
++        let mut focused_webview = owner.lock().unwrap();
+         // when using multiwebview mode, we should check if the focus change is actually a "webview focus change"
+         // instead of a window focus change (here we're patching window events, so we only care about the actual window changing focus)
+         let already_focused = matches!(
+@@ -5381,7 +5438,8 @@
+   if let Err(error) = unsafe {
+     controller.add_LostFocus(
+       &FocusChangedEventHandler::create(Box::new(move |_, _| {
+-        let mut focused_webview = focused_webview.lock().unwrap();
++        let owner = focused_window.lock().unwrap().clone();
++        let mut focused_webview = owner.lock().unwrap();
+         // when using multiwebview mode, we should handle webview focus changes
+         // so we check is the currently focused webview matches this webview's
+         // (in this case, it means we lost the window focus)
+--- a/src/undecorated_resizing.rs
++++ b/src/undecorated_resizing.rs
+@@ -117,8 +117,19 @@
+   pub fn attach_resize_handler(hwnd: isize, has_undecorated_shadows: bool) {
+     let parent = HWND(hwnd as _);
+ 
+-    // return early if we already attached
+-    if unsafe { FindWindowExW(Some(parent), None, CLASS_NAME, WINDOW_NAME) }.is_ok() {
++    // Newly added or reparented WebViews can cover the existing resize hit areas.
++    if let Ok(child) = unsafe { FindWindowExW(Some(parent), None, CLASS_NAME, WINDOW_NAME) } {
++      let _ = unsafe {
++        SetWindowPos(
++          child,
++          Some(HWND_TOP),
++          0,
++          0,
++          0,
++          0,
++          SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOOWNERZORDER | SWP_NOSIZE,
++        )
++      };
+       return;
+     }
+ 

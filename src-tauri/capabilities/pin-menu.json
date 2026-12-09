@@ -1,0 +1,7 @@
+{
+  "identifier": "pin-menu",
+  "description": "Show and dispatch context-menu actions only to the owning pinned image",
+  "local": true,
+  "webviews": ["pin-menu-*"],
+  "permissions": ["allow-image-preview-menu", "core:event:allow-listen", "core:event:allow-unlisten"]
+}

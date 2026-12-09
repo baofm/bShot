@@ -1,0 +1,15 @@
+{
+  "identifier": "screenshot-ocr",
+  "description": "Recognize the image assigned to this offline OCR window",
+  "local": true,
+  "webviews": [
+    "screenshot-ocr-*"
+  ],
+  "permissions": [
+    "allow-recognize-screenshot",
+    "allow-open-ocr-settings",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-close"
+  ]
+}

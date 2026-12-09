@@ -1,0 +1,7 @@
+{
+  "identifier": "paddle-models",
+  "description": "Only the built-in PaddleOCR settings window can download pinned language models",
+  "local": true,
+  "webviews": ["ocr-plugin-settings-paddle-ocr"],
+  "permissions": ["allow-paddle-model-action"]
+}

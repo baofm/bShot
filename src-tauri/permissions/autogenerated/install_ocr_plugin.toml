@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-install-ocr-plugin"
+description = "Enables the install_ocr_plugin command without any pre-configured scope."
+commands.allow = ["install_ocr_plugin"]
+
+[[permission]]
+identifier = "deny-install-ocr-plugin"
+description = "Denies the install_ocr_plugin command without any pre-configured scope."
+commands.deny = ["install_ocr_plugin"]

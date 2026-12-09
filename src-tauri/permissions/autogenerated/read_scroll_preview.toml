@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-scroll-preview"
+description = "Enables the read_scroll_preview command without any pre-configured scope."
+commands.allow = ["read_scroll_preview"]
+
+[[permission]]
+identifier = "deny-read-scroll-preview"
+description = "Denies the read_scroll_preview command without any pre-configured scope."
+commands.deny = ["read_scroll_preview"]

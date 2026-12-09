@@ -1,0 +1,87 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "bShot",
+  "version": "0.1.0",
+  "identifier": "dev.baofm.bshot",
+  "build": {
+    "beforeDevCommand": "node scripts/build-ocr-plugin.mjs && node scripts/build-translation-plugins.mjs && pnpm dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "node scripts/build-ocr-plugin.mjs && node scripts/build-translation-plugins.mjs && pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "bShot · 截图与贴图",
+        "width": 900,
+        "height": 680,
+        "minWidth": 740,
+        "minHeight": 560,
+        "center": true,
+        "visible": false,
+        "resizable": true,
+        "shadow": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data: blob:; connect-src ipc: http://ipc.localhost; media-src 'self' blob:; frame-src translate-window: http://translate-window.localhost translate-settings: http://translate-settings.localhost ocr-settings: http://ocr-settings.localhost; object-src 'none'; base-uri 'self'",
+      "capabilities": [
+        "appearance",
+        "main",
+        "image-preview",
+        "pin-toolbar",
+        "pin-menu",
+        "pin-close",
+        "screen",
+        "screenshot-editor",
+        "screenshot-ocr",
+        "ocr-plugin-settings",
+        "paddle-models",
+        "translation",
+        "screenshot-history",
+        "recording",
+        "translate-plugin-settings"
+      ]
+    }
+  },
+  "bundle": {
+    "active": false,
+    "targets": [
+      "nsis"
+    ],
+    "shortDescription": "截图、标注、桌面贴图和内置 PaddleOCR 文字识别",
+    "resources": [
+      "resources/ffmpeg/LICENSE.txt",
+      "resources/ffmpeg/NOTICE.txt",
+      "resources/ffmpeg/THIRD_PARTY_LICENSES.txt",
+      "../licenses/reqwest/LICENSE-MIT",
+      "../licenses/reqwest/LICENSE-APACHE",
+      "../licenses/md-5/LICENSE-MIT",
+      "../licenses/md-5/LICENSE-APACHE"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "displayLanguageSelector": false
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      }
+    }
+  }
+}

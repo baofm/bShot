@@ -1,0 +1,30 @@
+{
+  "identifier": "recording",
+  "description": "本地录屏控制、回放和导出窗口",
+  "local": true,
+  "webviews": [
+    "recording",
+    "recording-border"
+  ],
+  "permissions": [
+    "allow-recording-status",
+    "allow-recording-action",
+    "allow-recording-frame",
+    "allow-recording-preview-chunk",
+    "allow-recording-source-frame",
+    "allow-recording-audio-chunk",
+    "allow-recording-export",
+    "allow-recording-wait",
+    "allow-recording-layout",
+    "allow-screenshot-fonts",
+    "allow-recording-annotation",
+    "allow-recording-annotation-state",
+    "allow-recording-overlay",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to",
+    "core:window:allow-start-dragging",
+    "allow-recording-audio-devices",
+    "allow-encode-canvas-png"
+  ]
+}
