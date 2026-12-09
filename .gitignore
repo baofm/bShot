@@ -29,7 +29,10 @@ src-tauri/resources/ffmpeg/macos-*-sha256.txt
 !/docs/pin-shadow.md
 !/docs/watermark.md
 !/docs/releases/
+!/docs/app-updates.md
 
 .env
 .env.*
 !.env.example
+*.key
+*.key.pub

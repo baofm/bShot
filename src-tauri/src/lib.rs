@@ -16,6 +16,7 @@ mod screen_selection;
 mod screenshot;
 mod state;
 mod startup;
+mod updater;
 mod saving;
 mod storage;
 mod sync_ext;
@@ -46,6 +47,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|arg|arg=="--background"){let _ = windows::show(app);}
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::Updates::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(image_preview::PreviewState::default())
         .manage(screen_selection::Selection::default())
@@ -54,6 +57,11 @@ pub fn run() {
         .manage(translation::Sessions::default())
         .manage(recording::Recording::default())
         .invoke_handler(tauri::generate_handler![
+            updater::app_update_status,
+            updater::check_app_update,
+            updater::download_app_update,
+            updater::cancel_app_update,
+            updater::install_app_update,
             capture_image::encode_canvas_png,
             commands::get_app_info,
             recording::recording_status,

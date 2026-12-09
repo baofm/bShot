@@ -1,0 +1,29 @@
+# 应用内更新
+
+在「关于 bShot → 应用更新」中手动检查正式版，查看中文发行说明并下载。下载完成且签名校验通过后，点击「安装并重启」并确认，Windows 会显示安装进度并重新启动应用。检查不会自动下载，下载不会自动安装；支持取消检查、取消下载和失败重试。关闭设置页不会中断下载，退出应用则清除本次下载状态。
+
+更新会保留正式版的数据目录。安装前应完成截图、贴图编辑和录屏，程序会拒绝在这些操作未结束时安装；未开启「重启后恢复贴图」时，当前贴图随程序退出关闭。
+
+首个公开版本 0.1.0 尚无此功能，需要先手动安装一次包含更新功能的新版本。尚未发布更新清单时会提示无法获取清单，不会误报为最新版本。当前发布脚本提供 Windows x64 更新包；macOS 在没有对应制品时显示暂无适用更新包。
+
+## 发布者配置
+
+- 固定更新地址：`https://github.com/baofm/bShot/releases/latest/download/latest.json`。
+- 使用 Tauri Updater 2 的 Minisign 签名，并启用 `requireSignedVersion`；更新包内容、签名公钥与签名内的版本必须匹配。只接受比当前版本更新的正式版本。
+- 私钥默认放在用户主目录的 `.bshot/updater.key`，公钥写入 `src-tauri/tauri.conf.json`。私钥不在 Git 中；请独立备份，丢失后不能继续向使用原公钥的版本发布更新。
+- 可使用 `TAURI_SIGNING_PRIVATE_KEY` 指定私钥内容或路径，使用 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 指定密码。Tauri 更新签名与 Windows Authenticode 代码签名不同，更新签名不会消除 Windows 的未知发布者提示。
+- 发布前统一更新 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 的版本，并更新 Cargo.lock。中文发行说明保存为 `docs/releases/<版本>.md`。
+- `pnpm release:build` 生成安装包、`.exe.sig`、`latest.json`、`SHA256SUMS.txt`，位于 `artifacts/release/`；只有签名校验和版本绑定通过才生成清单。
+- 提交、推送代码及 `v<版本>` 标签后，执行 `pnpm release:publish --notes docs/releases/<版本>.md`。脚本再次验证安装包与签名，使用指定中文说明生成更新清单，并上传全部制品。
+
+## 开发验证
+
+```sh
+pnpm test
+pnpm desktop:build --review --target x86_64-pc-windows-msvc
+pnpm verify:updater
+```
+
+测试程序始终位于 `debug-review/debug-test.exe`，禁止启动正式安装程序。自动化验收使用本地服务、临时测试签名和隔离数据目录，覆盖版本筛选、说明展示、下载进度、取消、重试、错误提示及签名拒绝。测试服务地址和公钥覆盖仅编入 `desktop-review` 功能，正式构建不读取这些覆盖变量。
+
+实际覆盖安装与重启应在专用 Windows 测试环境执行，macOS 需单独验证应用替换、签名和系统权限。

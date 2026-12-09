@@ -60,6 +60,10 @@ pub struct Recording {
     preparing: AtomicBool,
     activated: tokio::sync::Notify,
 }
+pub(crate) fn has_session(app: &AppHandle) -> bool {
+    let state = app.state::<Recording>();
+    state.preparing.load(Ordering::Acquire) || state.session.lock_unpoisoned().is_some()
+}
 struct Session {
     id: String,
     region: Region,

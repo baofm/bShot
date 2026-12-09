@@ -6,6 +6,7 @@ import ShortcutSettings from './ShortcutSettings.vue'
 import TranslationSettings from './TranslationSettings.vue'
 import OcrSettings from './OcrSettings.vue'
 import SettingsBackup from './SettingsBackup.vue'
+import AppUpdater from './AppUpdater.vue'
 import { shortcutHint } from '../builtin-shortcut-runtime'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { loadWatermarkPreferences, saveWatermarkPreferences } from '../screenshot/watermark'
@@ -101,6 +102,7 @@ function number(event: Event, key: 'borderWidth' | 'historyLimit' | 'historyMaxM
     <template v-else-if="page === 'about'">
       <div class="page-heading"><div><h1>关于 bShot</h1><p>轻松截图，随手贴图。</p></div></div>
       <div class="about-brand"><img :src="appIcon" alt="蓝柄剪刀应用图标" /><h2>bShot</h2><span>版本 {{ info.version }}</span><p>轻量级截图与贴图工具。<br />截图、标注，并按需安装文字识别插件。</p></div>
+      <AppUpdater />
       <div class="settings-card"><div class="setting-row"><div class="setting-copy"><span>内置 PaddleOCR 插件</span><p>开箱即可本机离线识别；在“文字识别”中调整插件设置或选择其他引擎。</p></div><ShieldCheck :size="19" class="accent-icon" /></div><div class="setting-row"><div class="setting-copy"><span>数据保存在本机</span><p>设置、截图历史与标注都保存在本地。</p></div><FolderOpen :size="19" class="accent-icon" /></div></div>
     </template>
   </section>

@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, Webview};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 static CAPTURING: AtomicBool = AtomicBool::new(false);
+pub(crate) fn capture_active() -> bool { CAPTURING.load(Ordering::Acquire) }
 struct CaptureGuard;
 impl Drop for CaptureGuard {
     fn drop(&mut self) {
@@ -266,6 +267,9 @@ pub fn dispatch(app: &AppHandle, action: &str) {
 }
 
 pub async fn run_action(app: &AppHandle, action: &str) -> Result<serde_json::Value> {
+    if crate::updater::installing(app) && action != "show-main" {
+        return Err("正在安装更新，请稍候。".into());
+    }
     if action == "record-screen" && !crate::platform::capabilities().recording {
         return Err("macOS 录屏将在后续适配阶段开放，当前可使用截图、标注和贴图".into());
     }

@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { access, readFile } from 'node:fs/promises'
-import { resolve, join, basename } from 'node:path'
+import { resolve, join } from 'node:path'
+import { writeUpdateMetadata } from './lib/updater-release.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
@@ -9,7 +10,8 @@ if (args.length && (args.length !== 2 || args[0] !== '--notes')) throw Error('�
 const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const tag = `v${pkg.version}`
 const notes = resolve(root, args[1] ?? `docs/releases/${pkg.version}.md`)
-if (!(await readFile(notes, 'utf8')).trim()) throw Error('发行说明不能为空')
+const notesText = await readFile(notes, 'utf8')
+if (!notesText.trim()) throw Error('发行说明不能为空')
 const directory = join(root, 'artifacts/release')
 const manifest = JSON.parse(await readFile(join(directory, 'build.json'), 'utf8'))
 if (manifest.version !== pkg.version || manifest.identifier !== 'dev.baofm.bshot' || manifest.target !== 'x86_64-pc-windows-msvc') throw Error('安装包版本或构建配置不匹配，请重新构建')
@@ -18,7 +20,8 @@ const bytes = await readFile(installer)
 const sha256 = createHash('sha256').update(bytes).digest('hex')
 if (sha256 !== manifest.sha256 || bytes.length !== manifest.bytes) throw Error('安装包校验失败，请重新构建')
 const checksums = join(directory, 'SHA256SUMS.txt')
-if ((await readFile(checksums, 'utf8')).trim() !== `${sha256}  ${basename(installer)}`) throw Error('SHA256SUMS.txt 与安装包不匹配')
+const config = JSON.parse(await readFile(join(root, 'src-tauri/tauri.conf.json'), 'utf8'))
+const assets = await writeUpdateMetadata({ directory, version: pkg.version, pubkey: config.plugins.updater.pubkey, notes: notesText, pubDate: manifest.builtAt })
 function run(program, args, capture = false) {
   const result = spawnSync(program, args, { cwd: root, windowsHide: true, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit' })
   if (result.error) throw result.error
@@ -34,4 +37,4 @@ if (!process.env.GH_PATH && process.platform === 'win32') {
   try { await access(installed); gh = installed } catch {}
 }
 if (run(gh, ['api', `repos/baofm/bShot/commits/${tag}`, '--jq', '.sha'], true) !== head) throw Error('远程版本标签与本地提交不一致，请先推送正确的标签')
-run(gh, ['release', 'create', tag, installer, checksums, '--repo', 'baofm/bShot', '--verify-tag', '--title', `bShot ${pkg.version}`, '--notes-file', notes, '--latest'])
+run(gh, ['release', 'create', tag, ...assets, checksums, '--repo', 'baofm/bShot', '--verify-tag', '--title', `bShot ${pkg.version}`, '--notes-file', notes, '--latest'])

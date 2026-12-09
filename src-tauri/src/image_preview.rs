@@ -29,6 +29,10 @@ pub mod close_confirmation;
 #[derive(Default)]
 pub struct PreviewState(Mutex<HashMap<String, Preview>>);
 
+pub(crate) fn has_editing(app: &AppHandle) -> bool {
+    app.state::<PreviewState>().0.lock_unpoisoned().values().any(|pin| pin.edit.is_some())
+}
+
 pub fn close_all(app: &AppHandle) -> Result<()> {
     // Closing each pin uses the normal Destroyed handler to release its image,
     // editor session and owned toolbar. Never hold PreviewState while closing.

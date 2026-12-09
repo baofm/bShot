@@ -19,7 +19,7 @@ await mkdir(output, { recursive: true })
 const config = JSON.parse(await readFile(join(root, 'src-tauri/tauri.conf.json'), 'utf8'))
 const identifier = `${config.identifier}.review`
 const overlay = join(artifacts, 'tauri.conf.json')
-await writeFile(overlay, JSON.stringify({ identifier }, null, 2) + '\n')
+await writeFile(overlay, JSON.stringify({ identifier, ...(review ? { plugins: { updater: { dangerousInsecureTransportProtocol: true } } } : {}) }, null, 2) + '\n')
 const env = { ...process.env }
 if (env.CARGO_TARGET_DIR) env.CARGO_TARGET_DIR = resolve(root, env.CARGO_TARGET_DIR)
 if (macos) Object.assign(env, await prepareMacos(triple))

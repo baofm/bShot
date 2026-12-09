@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, open, readFile, writeFile, copyFile } from 'node:fs/promises'
+import { mkdir, open, readFile, writeFile, copyFile, access } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
+import { homedir } from 'node:os'
+import { writeUpdateMetadata } from './lib/updater-release.mjs'
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('正式安装包构建目前支持 Windows x64')
 if (process.argv.length > 2) throw Error('用法：pnpm release:build')
@@ -13,8 +15,15 @@ if (config.version !== pkg.version || !cargo.includes(`version = "${pkg.version}
 const directory = join(root, 'artifacts/release')
 await mkdir(directory, { recursive: true })
 const overlay = join(directory, 'tauri.conf.json')
-await writeFile(overlay, JSON.stringify({ bundle: { active: true } }, null, 2) + '\n')
+await writeFile(overlay, JSON.stringify({ bundle: { active: true, createUpdaterArtifacts: true } }, null, 2) + '\n')
 const env = { ...process.env, CARGO_BUILD_TARGET: 'x86_64-pc-windows-msvc' }
+if (!env.TAURI_SIGNING_PRIVATE_KEY) {
+  const key = join(homedir(), '.bshot/updater.key')
+  await access(key).catch(() => { throw Error('缺少更新签名私钥，请设置 TAURI_SIGNING_PRIVATE_KEY 或恢复 ~/.bshot/updater.key') })
+  env.TAURI_SIGNING_PRIVATE_KEY = key
+}
+env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ??= ''
+const notes = await readFile(join(root, `docs/releases/${config.version}.md`), 'utf8')
 if (env.CARGO_TARGET_DIR) env.CARGO_TARGET_DIR = resolve(root, env.CARGO_TARGET_DIR)
 const log = await open(join(directory, 'build.log'), 'w')
 async function run(args) {
@@ -31,8 +40,9 @@ const target = env.CARGO_TARGET_DIR ?? join(root, 'target')
 const name = `bShot_${config.version}_x64-setup.exe`
 const installer = join(directory, name)
 await copyFile(join(target, env.CARGO_BUILD_TARGET, 'release/bundle/nsis', name), installer)
+await copyFile(join(target, env.CARGO_BUILD_TARGET, 'release/bundle/nsis', `${name}.sig`), `${installer}.sig`)
 const bytes = await readFile(installer)
 const sha256 = createHash('sha256').update(bytes).digest('hex')
-await writeFile(join(directory, 'SHA256SUMS.txt'), `${sha256}  ${name}\n`)
+await writeUpdateMetadata({ directory, version: config.version, pubkey: config.plugins.updater.pubkey, notes, pubDate: new Date().toISOString() })
 await writeFile(join(directory, 'build.json'), JSON.stringify({ version: config.version, identifier: config.identifier, target: env.CARGO_BUILD_TARGET, installer, bytes: bytes.length, sha256, builtAt: new Date().toISOString() }, null, 2) + '\n')
 console.log(`安装包：${installer}（${(bytes.length / 1024 / 1024).toFixed(2)} MiB）`)
