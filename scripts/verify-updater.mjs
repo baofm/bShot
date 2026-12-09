@@ -32,7 +32,7 @@ const server = createServer((request, response) => {
   if (target.pathname === '/latest.json') {
     if (mode === 'missing') { response.writeHead(404).end(); return }
     if (mode === 'offline') { response.writeHead(503).end(); return }
-    const version = mode === 'current' ? '0.1.0' : mode === 'older' ? '0.0.9' : mode === 'prerelease' ? '0.2.0-beta.1' : mode === 'wrong-version' ? '0.3.0' : '0.2.0'
+    const version = mode === 'current' ? session.build.version : mode === 'older' ? '0.0.9' : mode === 'prerelease' ? '0.2.0-beta.1' : mode === 'wrong-version' ? '0.3.0' : '0.2.0'
     const manifest = { ...published, version, platforms: { 'windows-x86_64': { signature, url: `${origin}/installer.exe` } } }
     if (mode === 'wrong-platform') manifest.platforms = { 'darwin-aarch64': manifest.platforms['windows-x86_64'] }
     if (mode === 'unsafe-url') manifest.platforms['windows-x86_64'].url = 'https://example.com/installer.exe'

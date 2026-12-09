@@ -197,12 +197,12 @@ pnpm release:build
 pnpm release:publish
 
 # 也可显式指定发行说明
-pnpm release:publish --notes docs/releases/0.1.0.md
+pnpm release:publish --notes docs/releases/0.1.1.md
 ```
 
 发布脚本要求 GitHub CLI 已登录、工作区已提交且版本标签指向当前提交。Windows 安装包当前未配置代码签名。
 
-应用内更新位于「关于 bShot → 应用更新」。正式构建使用更新签名私钥生成 `.sig` 和 `latest.json`，发布时一并上传；密钥备份、发布配置及测试方式见 [应用内更新](docs/app-updates.md)。0.1.0 用户需要先手动安装包含更新功能的新版本。
+应用内更新位于「关于 bShot → 应用更新」。正式构建使用更新签名私钥生成 `.sig` 和 `latest.json`，发布时一并上传；密钥备份、发布配置及测试方式见 [应用内更新](docs/app-updates.md)。0.1.0 用户需要先手动安装 0.1.1 或更新版本。
 
 ### 单独构建原生组件
 
