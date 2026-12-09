@@ -1,6 +1,7 @@
 //! Shared filesystem host for executable plugins. Domain modules retain their
 //! protocol validation, execution/cancellation and settings policy.
 mod package;
+pub(crate) mod settings_window;
 pub(crate) use package::*;
 
 use crate::{error::Result, storage};

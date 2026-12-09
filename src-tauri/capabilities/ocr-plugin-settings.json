@@ -4,6 +4,7 @@
   "local": true,
   "webviews": ["ocr-plugin-settings-*"],
   "permissions": [
+    "allow-plugin-settings-ready",
     "allow-get-ocr-plugin-settings",
     "allow-save-ocr-plugin-settings",
     "core:window:allow-close"

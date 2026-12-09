@@ -6,6 +6,7 @@
     "translate-plugin-settings-*"
   ],
   "permissions": [
+    "allow-plugin-settings-ready",
     "allow-get-translation-plugin-settings",
     "allow-save-translation-plugin-settings",
     "core:window:allow-close"

@@ -79,11 +79,12 @@ pub async fn open_ocr_plugin_settings(app: AppHandle, webview: Webview, id: Stri
     }
     let label = window_label(&id);
     if let Some(window) = app.get_webview_window(&label) {
+        // A hidden window is still preparing its settings and first frame.
+        if !window.is_visible().map_err(crate::error::Error::io)? { return Ok(()); }
         window.unminimize().map_err(crate::error::Error::io)?;
-        window.show().map_err(crate::error::Error::io)?;
         return crate::windows::focus(&window);
     }
-    let window = WebviewWindowBuilder::new(
+    WebviewWindowBuilder::new(
         &app,
         &label,
         WebviewUrl::App("index.html?window=ocr-plugin-settings".into()),
@@ -91,12 +92,14 @@ pub async fn open_ocr_plugin_settings(app: AppHandle, webview: Webview, id: Stri
     .title(format!("{} 设置 · bShot", manifest.name))
     .inner_size(600.0, if id == builtin::ID { 660.0 } else { 490.0 })
     .min_inner_size(420.0, 360.0)
+    .visible(false)
+    .focused(false)
     .center()
     .shadow(false)
     .disable_drag_drop_handler()
     .build()
     .map_err(crate::error::Error::io)?;
-    crate::windows::focus(&window)
+    Ok(())
 }
 
 #[tauri::command]

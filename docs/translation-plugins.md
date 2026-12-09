@@ -99,7 +99,7 @@ Google 网页服务和百度/有道 API 的原有签名、系统代理和错误�
 
 ### 设置页
 
-沿用 `channel: "bshot-plugin-settings"`：页面发送 `ready`，宿主回复 `init`（`values`、`secrets`、`theme`）；页面发送 `save`（`requestId`、`values`、可选 `secrets`），宿主回复 `saved`（对应标识及可选 `error`）。主题改变发送 `theme`。
+沿用 `channel: "bshot-plugin-settings"`：页面发送 `ready`，宿主回复 `init`（`values`、`secrets`、`theme`）；页面发送 `save`（`requestId`、`values`、可选 `secrets`），宿主回复 `saved`（对应标识及可选 `error`）。主题改变发送 `theme`。为避免弹出时先显示空白或错误主题，可在 `ready` 中附带 `renderReady: true`，应用主题、设置并准备好首屏后发送 `initialized`，宿主随后显示窗口；旧页面可继续使用原消息协议。
 
 普通 `values` 整体替换。密钥必须在清单 `secretFields` 声明并通过 `secrets` 传入，不得放进 `values`；省略字段保留、非空字符串替换、空字符串删除。单个密钥最长 4096 字节，普通配置与本次密钥变更合计最多 64 KiB。`requiredFields` 可声明插件通用必填项，服务商特定的校验由插件页面和 worker 完成。
 

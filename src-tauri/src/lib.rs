@@ -57,6 +57,7 @@ pub fn run() {
         .manage(translation::Sessions::default())
         .manage(recording::Recording::default())
         .invoke_handler(tauri::generate_handler![
+            plugin_host::settings_window::plugin_settings_ready,
             updater::app_update_status,
             updater::check_app_update,
             updater::download_app_update,

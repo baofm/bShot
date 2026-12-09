@@ -31,6 +31,7 @@ fn main() {
     }
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "plugin_settings_ready",
             "app_update_status",
             "check_app_update",
             "download_app_update",

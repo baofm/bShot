@@ -115,6 +115,7 @@
         if (data.error) { modelStatus(data.error, true); refreshButton.hidden = false }
         if (action === 'download') pollModels()
         schedulePoll()
+        if (action === 'list') send({type:'initialized'})
       }
     })
     form.addEventListener('submit', event => {
@@ -131,7 +132,7 @@
     refreshButton.addEventListener('click', pollModels)
     $('#reset').addEventListener('click', () => { fill({}); status('已恢复默认值并勾选全部已下载模型，点击“保存设置”后生效。') })
     window.addEventListener('pagehide', () => clearTimeout(pollTimer))
-    send({type:'ready'})
+    send({type:'ready',renderReady:true})
   </script>
 </body>
 </html>

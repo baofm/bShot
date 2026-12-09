@@ -28,6 +28,7 @@
     "verify:memory": "node scripts/verify-memory.mjs",
     "verify:webview-memory": "node scripts/verify-webview-memory.mjs",
     "verify:settings": "node scripts/verify-settings.mjs",
+    "verify:plugin-settings-opening": "node scripts/verify-plugin-settings-opening.mjs",
     "verify:updater": "node scripts/verify-updater.mjs",
     "verify:builtin-shortcuts": "node scripts/verify-builtin-shortcuts.mjs",
     "verify:selection-tools": "node scripts/verify-selection-tools.mjs",
