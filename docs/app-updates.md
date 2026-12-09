@@ -10,13 +10,15 @@
 
 ## 发布者配置
 
-- 固定更新地址：`https://github.com/baofm/bShot/releases/latest/download/latest.json`。
+- 官方更新地址为 `https://github.com/baofm/bShot/releases/latest/download/latest.json`，由 `src-tauri/tauri.conf.json` 的 `plugins.updater.endpoints` 写入构建。Fork 应配置自己的 GitHub 仓库；应用只接受该配置仓库中对应版本的更新附件，不信任更新清单提供的其他仓库地址。
 - 使用 Tauri Updater 2 的 Minisign 签名，并启用 `requireSignedVersion`；更新包内容、签名公钥与签名内的版本必须匹配。只接受比当前版本更新的正式版本。
 - 私钥默认放在用户主目录的 `.bshot/updater.key`，公钥写入 `src-tauri/tauri.conf.json`。私钥不在 Git 中；请独立备份，丢失后不能继续向使用原公钥的版本发布更新。
 - 可使用 `TAURI_SIGNING_PRIVATE_KEY` 指定私钥内容或路径，使用 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 指定密码。Tauri 更新签名与 Windows Authenticode 代码签名不同，更新签名不会消除 Windows 的未知发布者提示。
 - 发布前统一更新 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 的版本，并更新 Cargo.lock。中文发行说明保存为 `docs/releases/<版本>.md`。
-- `pnpm release:build` 生成安装包、`.exe.sig`、`latest.json`、`SHA256SUMS.txt`，位于 `artifacts/release/`；只有签名校验和版本绑定通过才生成清单。
-- 提交、推送代码及 `v<版本>` 标签后，执行 `pnpm release:publish --notes docs/releases/<版本>.md`。脚本再次验证安装包与签名，使用指定中文说明生成更新清单，并上传全部制品。
+- 构建与发布必须显式指定 `--repo owner/repo`；不提供参数即停止，不使用 `GH_REPO` 或 GitHub CLI 的默认仓库。默认检查 `origin` 的所有拉取和推送地址，支持 GitHub HTTPS、SSH；使用其他 remote 时显式添加 `--remote <名称>`。
+- `pnpm release:build --repo baofm/bShot` 生成安装包、`.exe.sig`、`latest.json`、`SHA256SUMS.txt`，位于 `artifacts/release/`；只有签名校验和版本绑定通过才生成清单。构建记录保存发布仓库、应用标识、更新地址和公钥，发布时逐项核对，缺失或不符必须重新构建。
+- 提交、推送代码及 `v<版本>` 标签后，执行 `pnpm release:publish --repo baofm/bShot --notes docs/releases/<版本>.md`。脚本核对目标仓库的标签，验证安装包与签名，使用指定中文说明生成指向该仓库的更新清单，并上传全部制品。
+- Fork 请将上述 `baofm/bShot` 换成自己的仓库，同时设置独立应用标识、签名密钥及对应公钥，将 `plugins.updater.endpoints` 设为唯一地址 `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`。构建前要求该地址与 `--repo` 一致；不自动改写源码中的更新配置。
 
 ## 开发验证
 

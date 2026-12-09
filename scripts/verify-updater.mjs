@@ -21,7 +21,9 @@ sign(['generate', '--ci', '--write-keys', key])
 sign(['sign', '--private-key-path', key, '--app-version', '0.2.0', payloadFile])
 const pubkey = (await readFile(`${key}.pub`, 'utf8')).trim()
 const signature = (await readFile(`${payloadFile}.sig`, 'utf8')).trim()
-await writeUpdateMetadata({ directory: session.root, version: '0.2.0', pubkey, notes: '测试中文更新说明\n支持应用内更新。', pubDate: new Date().toISOString() })
+const configuredEndpoint = new URL(JSON.parse(await readFile('src-tauri/tauri.conf.json', 'utf8')).plugins.updater.endpoints[0])
+const repository = configuredEndpoint.pathname.split('/').slice(1, 3).join('/')
+await writeUpdateMetadata({ directory: session.root, repository, version: '0.2.0', pubkey, notes: '测试中文更新说明\n支持应用内更新。', pubDate: new Date().toISOString() })
 const published = JSON.parse(await readFile(join(session.root, 'latest.json'), 'utf8'))
 let mode = 'available', installerRequests = 0, origin, redirectedOrigin
 const proxyRequests = [], directRequests = [], tunnels = []

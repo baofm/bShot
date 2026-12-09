@@ -21,8 +21,8 @@ const signature = await readFile(`${file}.sig`, 'utf8'), pubkey = await readFile
 
 test('release metadata accepts a real Tauri signature and binds the Windows asset to its version', () => {
   verifyUpdaterSignature(bytes, signature, pubkey, '0.2.0')
-  const manifest = createUpdateManifest({ version: '0.2.0', signature, notes: '新增应用内更新。', pubDate: '2026-12-09T00:00:00Z' })
-  assert.equal(manifest.platforms['windows-x86_64'].url, 'https://github.com/baofm/bShot/releases/download/v0.2.0/bShot_0.2.0_x64-setup.exe')
+  const manifest = createUpdateManifest({ repository: 'example-owner/capture-fork', version: '0.2.0', signature, notes: '新增应用内更新。', pubDate: '2026-12-09T00:00:00Z' })
+  assert.equal(manifest.platforms['windows-x86_64'].url, 'https://github.com/example-owner/capture-fork/releases/download/v0.2.0/bShot_0.2.0_x64-setup.exe')
   assert.equal(manifest.platforms['windows-x86_64'].signature, signature.trim())
   assert.equal(manifest.notes, '新增应用内更新。')
 })
@@ -42,8 +42,8 @@ test('a different key or unversioned signature cannot be published', async () =>
   assert.throws(() => verifyUpdaterSignature(bytes, unversioned, pubkey, '0.2.0'), /版本不一致/)
 })
 test('the stable update channel rejects prereleases and incomplete metadata', () => {
-  const input = { version: '0.2.0', signature, notes: '说明', pubDate: '2026-12-09T00:00:00Z' }
-  for (const change of [{ version: '0.2.0-beta.1' }, { version: '../bad' }, { notes: '' }, { signature: '' }, { pubDate: 'invalid' }]) {
+  const input = { repository: 'example-owner/capture-fork', version: '0.2.0', signature, notes: '说明', pubDate: '2026-12-09T00:00:00Z' }
+  for (const change of [{ repository: undefined }, { repository: '../other' }, { version: '0.2.0-beta.1' }, { version: '../bad' }, { notes: '' }, { signature: '' }, { pubDate: 'invalid' }]) {
     assert.throws(() => createUpdateManifest({ ...input, ...change }))
   }
 })

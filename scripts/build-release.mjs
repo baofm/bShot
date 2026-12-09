@@ -4,11 +4,14 @@ import { mkdir, open, readFile, writeFile, copyFile, access } from 'node:fs/prom
 import { resolve, join } from 'node:path'
 import { homedir } from 'node:os'
 import { writeUpdateMetadata } from './lib/updater-release.mjs'
+import { parseReleaseOptions, assertRemoteTarget, assertReleaseConfig } from './lib/release-target.mjs'
 
+const options = parseReleaseOptions(process.argv.slice(2))
 if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('正式安装包构建目前支持 Windows x64')
-if (process.argv.length > 2) throw Error('用法：pnpm release:build')
 const root = resolve(import.meta.dirname, '..')
+assertRemoteTarget(root, options)
 const config = JSON.parse(await readFile(join(root, 'src-tauri/tauri.conf.json'), 'utf8'))
+assertReleaseConfig(config, options.repository)
 const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const cargo = await readFile(join(root, 'src-tauri/Cargo.toml'), 'utf8')
 if (config.version !== pkg.version || !cargo.includes(`version = "${pkg.version}"`)) throw Error('应用版本号不一致')
@@ -31,7 +34,7 @@ async function run(args) {
   const code = await new Promise((ok, fail) => { child.once('error', fail); child.once('exit', ok) })
   if (code !== 0) throw Error(`正式版构建失败（${code}），请查看 artifacts/release/build.log`)
 }
-console.log(`构建 bShot ${config.version} Windows x64 安装包，日志：artifacts/release/build.log`)
+console.log(`构建 bShot ${config.version} Windows x64 安装包，发布仓库：${options.repository}，日志：artifacts/release/build.log`)
 try {
   await run([join(root, 'scripts/prepare-recording.mjs')])
   await run([join(root, 'node_modules/@tauri-apps/cli/tauri.js'), 'build', '--target', env.CARGO_BUILD_TARGET, '--bundles', 'nsis', '--config', overlay, '--', '--locked'])
@@ -43,6 +46,6 @@ await copyFile(join(target, env.CARGO_BUILD_TARGET, 'release/bundle/nsis', name)
 await copyFile(join(target, env.CARGO_BUILD_TARGET, 'release/bundle/nsis', `${name}.sig`), `${installer}.sig`)
 const bytes = await readFile(installer)
 const sha256 = createHash('sha256').update(bytes).digest('hex')
-await writeUpdateMetadata({ directory, version: config.version, pubkey: config.plugins.updater.pubkey, notes, pubDate: new Date().toISOString() })
-await writeFile(join(directory, 'build.json'), JSON.stringify({ version: config.version, identifier: config.identifier, target: env.CARGO_BUILD_TARGET, installer, bytes: bytes.length, sha256, builtAt: new Date().toISOString() }, null, 2) + '\n')
+await writeUpdateMetadata({ directory, repository: options.repository, version: config.version, pubkey: config.plugins.updater.pubkey, notes, pubDate: new Date().toISOString() })
+await writeFile(join(directory, 'build.json'), JSON.stringify({ repository: options.repository, updaterEndpoint: config.plugins.updater.endpoints[0], updaterPubkey: config.plugins.updater.pubkey, version: config.version, identifier: config.identifier, target: env.CARGO_BUILD_TARGET, installer, bytes: bytes.length, sha256, builtAt: new Date().toISOString() }, null, 2) + '\n')
 console.log(`安装包：${installer}（${(bytes.length / 1024 / 1024).toFixed(2)} MiB）`)

@@ -184,8 +184,8 @@ pnpm desktop:build -- --review
 ### 构建和发布 Windows 正式安装包
 
 ```bash
-# 构建 Windows x64 NSIS 安装包，使用正式应用标识
-pnpm release:build
+# 显式指定发布仓库；Fork 请替换为自己的 owner/repo
+pnpm release:build --repo baofm/bShot
 ```
 
 安装包输出为 `artifacts/release/bShot_<版本号>_x64-setup.exe`，同目录包含 `SHA256SUMS.txt`、构建日志和制品信息。用户无需安装 Node.js、Rust、Python 或 FFmpeg；缺少 WebView2 时，安装程序会联网下载其运行时。
@@ -193,14 +193,18 @@ pnpm release:build
 发布前完成测试，将中文发行说明保存到 `docs/releases/<版本号>.md`，提交并推送代码及 `v<版本号>` 标签，然后运行：
 
 ```bash
-# 使用默认中文发行说明，上传安装包和 SHA-256 校验文件
-pnpm release:publish
+# 使用默认中文发行说明，上传安装包、更新签名、清单和校验文件
+pnpm release:publish --repo baofm/bShot
 
 # 也可显式指定发行说明
-pnpm release:publish --notes docs/releases/0.1.1.md
+pnpm release:publish --repo baofm/bShot --notes docs/releases/0.1.2.md
 ```
 
-发布脚本要求 GitHub CLI 已登录、工作区已提交且版本标签指向当前提交。Windows 安装包当前未配置代码签名。
+构建与发布均要求显式传入 `--repo owner/repo`，不传参数会停止，不从登录账号、`GH_REPO` 或 remote 自动选择目标。默认核对 `origin` 的全部拉取和推送地址；如使用其他 remote，可在两条命令中添加 `--remote fork`。地址必须指向指定的 GitHub 仓库。
+
+Fork 发布前，请将 `src-tauri/tauri.conf.json` 中的应用标识、公钥改为自己的配置，并将更新地址改为 `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`，使用自己的配套签名私钥。脚本会检查更新地址与目标仓库一致；构建记录绑定仓库、应用标识、更新地址和公钥，换仓库或配置后必须重新构建，旧版缺少这些字段的构建记录也需重新生成。
+
+发布脚本要求 GitHub CLI 已登录、工作区已提交且本地及目标仓库的版本标签均指向当前提交。脚本不会自动提交、推送或创建标签。Windows 安装包当前未配置代码签名。
 
 应用内更新位于「关于 bShot → 应用更新」。正式构建使用更新签名私钥生成 `.sig` 和 `latest.json`，发布时一并上传；密钥备份、发布配置及测试方式见 [应用内更新](docs/app-updates.md)。0.1.0 用户需要先手动安装 0.1.1 或更新版本。
 

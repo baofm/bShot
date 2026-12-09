@@ -45,7 +45,7 @@ pub struct Status {
 }
 
 fn install_disabled_reason(app: &AppHandle) -> Option<&'static str> {
-    if app.config().identifier != "dev.baofm.bshot" || std::env::var_os("BSHOT_DATA_DIR").is_some() {
+    if cfg!(feature = "desktop-review") || app.config().identifier.ends_with(".review") || std::env::var_os("BSHOT_DATA_DIR").is_some() {
         Some("测试版本可以检查和下载更新，请使用正式安装版完成升级。")
     } else if !cfg!(any(windows, target_os = "macos")) {
         Some("此平台暂不支持应用内安装更新。")
@@ -71,19 +71,44 @@ fn readable_error(error: tauri_plugin_updater::Error) -> String {
     }
 }
 
-fn validate_url(url: &reqwest::Url, version: &str, signature: &str) -> Result<()> {
-    #[cfg(feature = "desktop-review")]
-    if review_endpoint().is_some() && url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
-        return Ok(());
+fn update_repository(endpoint: &reqwest::Url) -> Result<String> {
+    let parts: Vec<_> = endpoint.path().trim_start_matches('/').split('/').collect();
+    if endpoint.scheme() != "https" || endpoint.host_str() != Some("github.com")
+        || !endpoint.username().is_empty() || endpoint.password().is_some() || endpoint.port().is_some()
+        || endpoint.query().is_some() || endpoint.fragment().is_some()
+        || parts.len() != 6 || parts[2..] != ["releases", "latest", "download", "latest.json"]
+        || !parts[..2].iter().all(|part| !part.is_empty() && *part != "." && *part != ".."
+            && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))) {
+        return Err(Error::invalid("应用更新仓库配置无效。"));
     }
-    let expected = format!("/baofm/bShot/releases/download/v{version}/");
+    Ok(format!("{}/{}", parts[0], parts[1]))
+}
+
+fn validate_url(url: &reqwest::Url, version: &str, signature: &str, endpoint: &reqwest::Url) -> Result<()> {
+    // Trust the repository embedded in this build, never a repository supplied
+    // by the downloaded manifest. Forks can use their own signed update channel.
+    let repository = update_repository(endpoint)?;
+    let expected = format!("/{repository}/releases/download/v{version}/");
     if url.scheme() != "https" || url.host_str() != Some("github.com")
         || !url.username().is_empty() || url.password().is_some() || url.port().is_some()
-        || !url.path().starts_with(&expected) || url.query().is_some() || url.fragment().is_some()
-        || signature.is_empty() {
+        || !url.path().strip_prefix(&expected).is_some_and(|asset| !asset.is_empty() && !asset.contains('/'))
+        || url.query().is_some() || url.fragment().is_some() || signature.is_empty() {
         return Err(Error::invalid("更新包地址或签名无效，请稍后重试。"));
     }
     Ok(())
+}
+
+fn validate_update(app: &AppHandle, update: &Update) -> Result<()> {
+    #[cfg(feature = "desktop-review")]
+    if review_endpoint().is_some() && update.download_url.scheme() == "http" && update.download_url.host_str() == Some("127.0.0.1") {
+        return Ok(());
+    }
+    let endpoints = app.config().plugins.0.get("updater")
+        .and_then(|value| value.get("endpoints")).and_then(|value| value.as_array())
+        .filter(|values| values.len() == 1).ok_or("应用更新仓库配置无效。")?;
+    let endpoint = endpoints[0].as_str().ok_or("应用更新仓库配置无效。")?
+        .parse().map_err(Error::io)?;
+    validate_url(&update.download_url, &update.version, &update.signature, &endpoint)
 }
 
 #[cfg(feature = "desktop-review")]
@@ -125,7 +150,7 @@ pub async fn check_app_update(app: AppHandle, webview: Webview) -> Result<Status
     let result = async {
         let updater = updater_builder(&app).map_err(|e| e.to_string())?.build().map_err(readable_error)?;
         let update = updater.check().await.map_err(readable_error)?;
-        if let Some(update) = &update { validate_url(&update.download_url, &update.version, &update.signature).map_err(|e| e.to_string())?; }
+        if let Some(update) = &update { validate_update(&app, update).map_err(|e| e.to_string())?; }
         Ok::<_, String>(update)
     };
     let result = tokio::select! { biased;
@@ -244,14 +269,32 @@ mod tests {
     use super::*;
     #[test]
     fn downloads_must_come_from_the_exact_release_and_repository() {
+        let endpoint = "https://github.com/baofm/bShot/releases/latest/download/latest.json".parse().unwrap();
         let good = "https://github.com/baofm/bShot/releases/download/v0.2.0/bShot_0.2.0_x64-setup.exe";
-        assert!(validate_url(&good.parse().unwrap(), "0.2.0", "signature").is_ok());
+        assert!(validate_url(&good.parse().unwrap(), "0.2.0", "signature", &endpoint).is_ok());
         for bad in [good.replace("https:", "http:"), good.replace("github.com", "github.com.evil.test"),
             good.replace("/baofm/", "/someone/"), good.replace("v0.2.0/", "v0.1.0/"),
-            good.replace("github.com", "user@github.com"), format!("{good}?redirect=elsewhere")] {
-            assert!(validate_url(&bad.parse().unwrap(), "0.2.0", "signature").is_err(), "{bad}");
+            good.replace("github.com", "user@github.com"), format!("{good}?redirect=elsewhere"),
+            format!("{good}#fragment"), good.replace("bShot_0.2.0_x64-setup.exe", "") ] {
+            assert!(validate_url(&bad.parse().unwrap(), "0.2.0", "signature", &endpoint).is_err(), "{bad}");
         }
-        assert!(validate_url(&good.parse().unwrap(), "0.2.0", "").is_err());
+        assert!(validate_url(&good.parse().unwrap(), "0.2.0", "", &endpoint).is_err());
+    }
+    #[test]
+    fn forks_trust_only_the_repository_in_their_embedded_endpoint() {
+        let endpoint = "https://github.com/example-owner/capture-fork/releases/latest/download/latest.json".parse().unwrap();
+        let own = "https://github.com/example-owner/capture-fork/releases/download/v0.2.0/bShot_0.2.0_x64-setup.exe";
+        assert!(validate_url(&own.parse().unwrap(), "0.2.0", "signature", &endpoint).is_ok());
+        let upstream = own.replace("example-owner/capture-fork", "baofm/bShot");
+        assert!(validate_url(&upstream.parse().unwrap(), "0.2.0", "signature", &endpoint).is_err());
+        for invalid in ["https://github.com/example-owner/capture-fork/releases/latest/download/latest.json?repo=other",
+            "http://github.com/example-owner/capture-fork/releases/latest/download/latest.json",
+            "https://github.com.evil.test/example-owner/capture-fork/releases/latest/download/latest.json",
+            "https://github.com/example-owner/capture-fork/releases/latest/download/other.json",
+            "https://github.com/example-owner%2Fother/capture-fork/releases/latest/download/latest.json",
+            "https://github.com/"] {
+            assert!(update_repository(&invalid.parse().unwrap()).is_err(), "{invalid}");
+        }
     }
     #[test]
     fn invalid_signatures_and_missing_platforms_are_actionable_errors() {
