@@ -93,6 +93,8 @@ fn review_endpoint() -> Option<reqwest::Url> {
 }
 
 fn updater_builder(app: &AppHandle) -> Result<tauri_plugin_updater::UpdaterBuilder> {
+    // Keep reqwest's automatic system proxy detection for both the update check
+    // and package download, including redirects. Do not force a direct connection.
     let builder = app.updater_builder().timeout(Duration::from_secs(30))
         .configure_client(|client| client.connect_timeout(Duration::from_secs(15)))
         .version_comparator(|current, remote| remote.version > current && remote.version.pre.is_empty());
@@ -100,7 +102,6 @@ fn updater_builder(app: &AppHandle) -> Result<tauri_plugin_updater::UpdaterBuild
     let builder = if let Some(url) = review_endpoint() {
         builder.endpoints(vec![url]).map_err(Error::io)?
             .pubkey(std::env::var("BSHOT_UPDATE_REVIEW_PUBKEY").map_err(Error::io)?)
-            .no_proxy()
     } else { builder };
     Ok(builder)
 }
