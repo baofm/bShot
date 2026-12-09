@@ -6,7 +6,10 @@ pub async fn show_frozen_screen(
     app: AppHandle,
     webview: Webview,
     id: String,
-) -> crate::error::Result<()> {
+    viewport: Option<[f64; 3]>,
+) -> crate::error::Result<bool> {
+    #[cfg(not(windows))]
+    let _ = viewport;
     let (sender, receiver) = oneshot::channel();
     let handle = app.clone();
     let label = webview.label().to_owned();
@@ -20,26 +23,36 @@ pub async fn show_frozen_screen(
                 .get_mut(&id)
                 .filter(|item| !item.output_done && !item.refreshing)
                 .ok_or("截图已结束".to_string())?;
-            if !item
+            let screen = item
                 .windows
                 .iter()
-                .any(|screen| screen.label == label && screen.frozen.is_some())
-            {
-                return Err(crate::error::Error::from("截图来源无效"));
-            }
+                .find(|screen| screen.label == label && screen.frozen.is_some())
+                .ok_or("截图来源无效")?;
             if item.first_frame.is_none() {
-                return Ok(());
+                return Ok(true);
             }
             let window = handle
                 .get_webview_window(&label)
                 .ok_or("截图窗口已关闭".to_string())?;
+            #[cfg(windows)]
+            {
+                // A late DPI/layout message may have replaced the union frame
+                // since metadata was read. Keep it hidden until both the native
+                // client and the renderer agree with the captured pixel surface.
+                let changed = layout::ensure(&webview.window(), screen.position, screen.size)?;
+                if changed || !layout::viewport_matches(viewport, screen.size, window.scale_factor().map_err(Error::io)?) {
+                    return Ok(false);
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = screen;
             window.show().map_err(crate::error::Error::io)?;
             let _ = window.set_focus();
             let _ = webview.set_focus();
             if let Some(ready) = item.first_frame.take() {
                 let _ = ready.send(());
             }
-            Ok(())
+            Ok(true)
         })();
         let _ = sender.send(result);
     })
@@ -277,12 +290,19 @@ pub async fn detect_screenshot_control(
 }
 
 #[tauri::command]
-pub fn get_frozen_screen_info(
+pub async fn get_frozen_screen_info(
     app: AppHandle,
     webview: Webview,
     id: String,
 ) -> crate::error::Result<Value> {
     let state = app.state::<Selection>();
+    #[cfg(windows)]
+    {
+        let screen = state.pending.lock_unpoisoned().get(&id)
+            .and_then(|item| item.windows.iter().find(|screen| screen.label == webview.label() && screen.frozen.is_some()))
+            .cloned().ok_or("截图来源无效")?;
+        layout::place(&webview.window(), screen.position, screen.size).await?;
+    }
     let pending = state.pending.lock_unpoisoned();
     let item = pending.get(&id).ok_or("截图已结束")?;
     let screen = item

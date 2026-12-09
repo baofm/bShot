@@ -33,6 +33,7 @@
     "verify:builtin-shortcuts": "node scripts/verify-builtin-shortcuts.mjs",
     "verify:selection-tools": "node scripts/verify-selection-tools.mjs",
     "verify:capture-entry": "node scripts/verify-capture-entry.mjs",
+    "verify:capture-layout": "node scripts/verify-capture-layout.mjs",
     "verify:desktop-selection": "node scripts/verify-desktop-selection.mjs",
     "verify:window-snapping": "node scripts/verify-window-snapping.mjs",
     "verify:pin-capture": "node scripts/verify-pin-capture.mjs",

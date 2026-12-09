@@ -30,7 +30,10 @@ const hoverDetection = new HoverDetection(async p => {
   const values = await invoke<[number,number,number,number][]>('detect_screenshot_control', { id, point: [p.x + screen.origin[0], p.y + screen.origin[1]] })
   return values.map(([x,y,width,height]) => ({ x: x-screen.origin[0], y: y-screen.origin[1], width, height }))
 }, value => { hover.value = value })
-const scale = computed(() => info.value?.scale ?? window.devicePixelRatio)
+const viewportScale = ref(window.devicePixelRatio)
+const scale = computed(() => isMac ? info.value?.scale ?? viewportScale.value : viewportScale.value)
+function syncViewportScale() { viewportScale.value = window.devicePixelRatio }
+const backgroundStyle = computed(() => info.value ? { width: `${info.value.width / scale.value}px`, height: `${info.value.height / scale.value}px` } : {})
 const display = computed(() => {
   const s = info.value
   const d = s?.displays.find(([x,y,w,h]) => pointer.value.x + s.origin[0] >= x && pointer.value.y + s.origin[1] >= y && pointer.value.x + s.origin[0] < x + w && pointer.value.y + s.origin[1] < y + h) ?? s?.displays[0]
@@ -273,14 +276,29 @@ async function refresh(held?: string) {
   } catch (cause) { if (!disposed) error.value = String(cause) }
   finally { if (!disposed) { refreshing.value = false; if (!rect.value) findWindow(pointer.value) } }
 }
+async function reveal() {
+  const deadline = performance.now() + 5000
+  while (!disposed) {
+    syncViewportScale()
+    await nextTick()
+    if (disposed) return
+    if (await invoke<boolean>('show_frozen_screen', { id, viewport: [innerWidth, innerHeight, viewportScale.value] })) return
+    if (performance.now() >= deadline) throw new Error('截图窗口尺寸未就绪，请重试')
+    // Hidden WebViews can pause rAF. Yield a timer so a native layout/DPI
+    // correction reaches the renderer before the next readiness handshake.
+    await new Promise(resolve => setTimeout(resolve, 32))
+  }
+}
 onMounted(async () => {
   performance.mark('screenshot:mounted')
   document.documentElement.classList.add('frozen-screen')
   addEventListener('keydown', key); addEventListener('keyup', releaseKey)
+  addEventListener('resize', syncViewportScale)
   try {
     const metadata = await invoke<ScreenInfo>('get_frozen_screen_info', { id })
     if (disposed) return
     info.value = metadata; snapping.value = metadata.windowSnapping
+    syncViewportScale()
     pointer.value = { x: metadata.cursor[0] - metadata.origin[0], y: metadata.cursor[1] - metadata.origin[1] }
     appearance.value = defaultAppearance(metadata.borderWidth)
     const initialSelection = findWindow(pointer.value, true)
@@ -297,11 +315,9 @@ onMounted(async () => {
     await initialSelection
     if (disposed) return
     ready.value = true; performance.mark('screenshot:ready')
-    // Commit v-show and the canvas dimensions before exposing the native host.
-    // Do not wait for rAF here: hidden WebViews can pause animation callbacks.
-    await nextTick()
+    // Wait for both the native frame and the CSS viewport to cover the desktop.
+    await reveal()
     if (disposed) return
-    await invoke('show_frozen_screen', { id })
     performance.mark('screenshot:shown')
     if (!pinOnRelease || recordOnRelease) {
       await nextTick()
@@ -315,15 +331,15 @@ onMounted(async () => {
     error.value = String(cause)
     await nextTick()
     // A failed pixel transfer still needs a visible error and a way to cancel.
-    if (!disposed) await invoke('show_frozen_screen', { id }).catch(() => {})
+    if (!disposed) await reveal().catch(() => {})
   }
 })
-onBeforeUnmount(() => { disposed = true; frozenPixels = undefined; hoverDetection.cancel(); removeEventListener('keydown', key); removeEventListener('keyup', releaseKey); cancelAnimationFrame(frame); if (pixelSource) pixelSource.width = pixelSource.height = 0 })
+onBeforeUnmount(() => { disposed = true; frozenPixels = undefined; hoverDetection.cancel(); removeEventListener('keydown', key); removeEventListener('keyup', releaseKey); removeEventListener('resize', syncViewportScale); cancelAnimationFrame(frame); if (pixelSource) pixelSource.width = pixelSource.height = 0 })
 </script>
 
 <template>
   <main class="frozen-overlay" :data-ready="ready" @pointerdown="down($event)" @pointermove="move" @pointerup="up" @pointercancel="cancelDrag" @contextmenu.prevent="back" @wheel="wheel">
-    <canvas ref="image" v-show="ready && !scrolling" class="frozen-background" aria-label="冻结的屏幕画面" />
+    <canvas ref="image" v-show="ready && !scrolling" class="frozen-background" :style="backgroundStyle" aria-label="冻结的屏幕画面" />
     <svg class="frozen-shade" width="100%" height="100%" aria-hidden="true">
       <defs><mask id="selection-shade" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
         <rect width="100%" height="100%" fill="white" />
@@ -345,7 +361,7 @@ onBeforeUnmount(() => { disposed = true; frozenPixels = undefined; hoverDetectio
 </template>
 
 <style>
-.frozen-overlay { position: fixed; inset: 0; user-select: none; cursor: crosshair; color: white; }.frozen-background { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }.frozen-shade { position: absolute; inset: 0; pointer-events: none; }.frozen-hint { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: #252a32ed; padding: 9px 16px; border-radius: 6px; pointer-events: none; z-index: 15; font-size: 12px; white-space: nowrap; }.frozen-hint.error { color: #ffb7b7; }
+.frozen-overlay { position: fixed; inset: 0; user-select: none; cursor: crosshair; color: white; }.frozen-background { position: absolute; left: 0; top: 0; pointer-events: none; }.frozen-shade { position: absolute; inset: 0; pointer-events: none; }.frozen-hint { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: #252a32ed; padding: 9px 16px; border-radius: 6px; pointer-events: none; z-index: 15; font-size: 12px; white-space: nowrap; }.frozen-hint.error { color: #ffb7b7; }
 .frozen-rect { position: absolute; cursor: move; }.frozen-rect::after { content: ''; position: absolute; inset: 0; border: 2px solid #63acff; border-radius: inherit; pointer-events: none; z-index: 7; }.frozen-rect.candidate { pointer-events: none; }.frozen-size { position: absolute; left: 0; display: flex; align-items: center; gap: 8px; padding: 4px 7px; background: #252a32ed; border-radius: 3px; font: 11px Consolas,monospace; white-space: nowrap; pointer-events: none; z-index: 5; }.frozen-size i { height: 12px; width: 1px; background: #ffffff40; }
 .frozen-handle { position: absolute; padding: 0; width: 8px; height: 8px; background: white; border: 1px solid #2586ee; border-radius: 1px; z-index: 6; }.frozen-handle.nw { left:-4px;top:-4px;cursor:nwse-resize; }.frozen-handle.n { left:calc(50% - 4px);top:-4px;cursor:ns-resize; }.frozen-handle.ne { right:-4px;top:-4px;cursor:nesw-resize; }.frozen-handle.e { right:-4px;top:calc(50% - 4px);cursor:ew-resize; }.frozen-handle.se { right:-4px;bottom:-4px;cursor:nwse-resize; }.frozen-handle.s { left:calc(50% - 4px);bottom:-4px;cursor:ns-resize; }.frozen-handle.sw { left:-4px;bottom:-4px;cursor:nesw-resize; }.frozen-handle.w { left:-4px;top:calc(50% - 4px);cursor:ew-resize; }
 .frozen-loupe { position: fixed; z-index: 14; padding: 6px; width: 149px; background: #252a32; border: 1px solid #ffffff40; border-radius: 5px; pointer-events: none; display: flex; flex-wrap: wrap; gap: 4px 9px; font: 11px Consolas,monospace; }.frozen-loupe canvas { display: block; width: 135px; height: 135px; }.frozen-loupe strong { font-weight: 500; }.frozen-loupe span { color: #c5c9d3; }.frozen-output-notice { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); padding: 12px 20px; background: #252a32; color: white; border: 1px solid #83b7ff; border-radius: 8px; z-index: 20; }

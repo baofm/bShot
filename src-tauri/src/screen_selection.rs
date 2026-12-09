@@ -10,6 +10,8 @@ use tauri::{AppHandle, Manager, State, Webview, WebviewUrl, WebviewWindowBuilder
 use tokio::sync::oneshot;
 
 mod frozen;
+#[cfg(windows)]
+mod layout;
 mod scroll;
 pub use frozen::*;
 pub use scroll::*;
@@ -201,7 +203,7 @@ async fn select_window(
             },
         );
     }
-    let build = (|| {
+    let build = async {
         timing("before-window");
         for (index, surface) in surfaces.iter().enumerate() {
             let position = tauri::PhysicalPosition::new(surface[0], surface[1]);
@@ -286,7 +288,9 @@ async fn select_window(
                 crate::platform::macos::capture_bounds(&window, *surface, 0)?;
                 crate::platform::macos::capture_background(&window, is_frozen)?;
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(windows)]
+            layout::place(&window.as_ref().window(), position, size).await?;
+            #[cfg(not(any(windows, target_os = "macos")))]
             {
                 window.set_position(position).map_err(|e| Error::new("IO_ERROR", e.to_string()))?;
                 window.set_size(size).map_err(|e| Error::new("IO_ERROR", e.to_string()))?;
@@ -308,7 +312,7 @@ async fn select_window(
             }
         }
         Ok::<_, Error>(())
-    })();
+    }.await;
     timing("window-prepared");
     if let Err(error) = build {
         cleanup(app, &id);

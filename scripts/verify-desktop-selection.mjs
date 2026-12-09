@@ -9,7 +9,7 @@ const build = await loadVerifiedBuild()
 assert.equal(build.identifier, 'dev.baofm.bshot.review')
 const root = resolve(`artifacts/desktop-selection/run-${Date.now()}`), data = join(root, 'data'), desktopState = join(root, 'desktop.json')
 await mkdir(data, { recursive: true })
-await writeFile(join(data, 'settings.json'), JSON.stringify({ captureShortcut: 'Ctrl+Alt+Shift+F10', pinShortcut: 'Ctrl+Alt+Shift+F11', clipboardShortcut: '', screenshot: { borderWidth: 0 } }))
+await writeFile(join(data, 'settings.json'), JSON.stringify({ captureShortcut: 'Ctrl+Alt+Shift+F10', pinShortcut: 'Ctrl+Alt+Shift+F11', clipboardShortcut: '', closeAllPinsShortcut: '', screenshot: { borderWidth: 0 } }))
 const report = { build, checks: [], observations: [] }, pages = []
 let host, main, prepared = false, log = ''
 function ps(script, args) {

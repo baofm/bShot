@@ -8,7 +8,7 @@ import { connect, targets, until } from './lib/webview-test.mjs'
 const build = await loadVerifiedBuild()
 const root = resolve(`artifacts/capture-entry/run-${Date.now()}`), data = join(root, 'data')
 await mkdir(data, { recursive: true })
-await writeFile(join(data, 'settings.json'), JSON.stringify({ captureShortcut: 'Ctrl+Alt+Shift+F10', pinShortcut: 'Ctrl+Alt+Shift+F11', clipboardShortcut: '', theme: 'light' }))
+await writeFile(join(data, 'settings.json'), JSON.stringify({ captureShortcut: 'Ctrl+Alt+Shift+F10', pinShortcut: 'Ctrl+Alt+Shift+F11', clipboardShortcut: '', closeAllPinsShortcut: '', theme: 'light' }))
 const report = { build, checks: [], observations: [] }, pages = []
 let host, main, settings, log = ''
 const discover = () => targets([data])
