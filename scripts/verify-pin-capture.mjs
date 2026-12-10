@@ -155,6 +155,30 @@ try {
   await key(pin,'Escape');await closed(pin)
   check('Ctrl+A 选择屏幕后仍可用 Enter 直接贴图')
 
+  page=await begin('CTRL+ALT+A')
+  const quickWidth=220, quickHeight=130
+  await mouse(page,'mousePressed',page.start)
+  await mouse(page,'mouseMoved',[page.start[0]+quickWidth,page.start[1]+quickHeight])
+  assert.equal(await page.evaluate('!!document.querySelector(".annotation-surface")'),false)
+  await key(page,'t',{code:'KeyT',ctrlKey:true})
+  pin=await pinResult(page,Math.round(quickWidth*page.info.scale),Math.round(quickHeight*page.info.scale))
+  await key(pin,'Escape');await closed(pin)
+  check('普通截图快速框选收尾瞬间（未松开鼠标 / 编辑器未挂载）按 Ctrl+T 立即贴图')
+
+  page=await begin('CTRL+ALT+A')
+  await mouse(page,'mousePressed',page.start)
+  await mouse(page,'mouseMoved',[page.start[0]+quickWidth,page.start[1]+quickHeight])
+  await page.evaluate(`(()=>{
+    const overlay=document.querySelector('.frozen-overlay')
+    const [x,y]=${JSON.stringify([page.start[0]+quickWidth,page.start[1]+quickHeight])}
+    overlay.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,pointerId:1,button:0,buttons:0,clientX:x,clientY:y}))
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'t',code:'KeyT',ctrlKey:true,bubbles:true,cancelable:true}))
+    return true
+  })()`)
+  pin=await pinResult(page,Math.round(quickWidth*page.info.scale),Math.round(quickHeight*page.info.scale))
+  await key(pin,'Escape');await closed(pin)
+  check('普通截图松开鼠标后未等编辑器挂载的同一同步 tick 内按 Ctrl+T 立即贴图')
+
   const backdropDirectory=join(root,'backdrop')
   backdrop=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',resolve('scripts/screen-selection-native.ps1'),'-Action','backdrop','-OutputDirectory',backdropDirectory],{windowsHide:true,stdio:'ignore'})
   await until(async()=>{try{return await readFile(join(backdropDirectory,'ready.json'))}catch(error){if(error.code==='ENOENT')return false;throw error}},'backdrop ready')

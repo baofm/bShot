@@ -10,6 +10,8 @@ import { isMac } from './platform'
 import SelectionTools from './screenshot/SelectionTools.vue'
 import { defaultAppearance } from './screenshot/appearance'
 import { outputPayload } from './screenshot/outputPayload'
+import { captureOutputAction, resolveQuickSelection } from './screenshot/quick-output'
+import { loadWatermarkPreferences } from './screenshot/watermark'
 import { localShortcutFromEvent, modifierKeys } from './builtin-shortcuts'
 import { shortcutMatches, shortcutDirection, shortcutHint, gestureMatches, heldShortcut, matchedBinding, modifierTap } from './builtin-shortcut-runtime'
 
@@ -147,16 +149,23 @@ function back() {
 }
 async function output(action: string) {
   if (recordOnRelease) { await startRecording(); return }
-  if (!rect.value || locked.value || (!pinOnRelease && !editor.value)) return
+  if (!rect.value || locked.value) return
+  if (gesture) { gesture = undefined; selecting.value = false; hover.value = undefined }
   error.value = ''
-  const selection = { id, rectangle: [rect.value.x, rect.value.y, rect.value.width, rect.value.height] }
-  // Direct capture has no annotations. Let the host crop its frozen pixels and
-  // apply the configured border without mounting an editor or flashing tools.
-  const request = pinOnRelease
-    ? outputPayload('pin', { version: 1, revision: 0, objects: [], appearance: appearance.value }, new Uint8Array(), selection)
-    : editor.value!.payload(action, selection)
   busy.value = true
   try {
+    if (!pinOnRelease && !editor.value && loadWatermarkPreferences().auto) {
+      await nextTick()
+      if (disposed || !rect.value) { busy.value = false; return }
+    }
+    const selection = { id, rectangle: [rect.value.x, rect.value.y, rect.value.width, rect.value.height] }
+    const resolvedAction = pinOnRelease ? 'pin' : action
+    // Direct capture or fast keyboard output before the editor mounts has no
+    // user annotations. Let the host crop its frozen pixels directly unless
+    // auto-watermark requires the editor to render it first.
+    const request = pinOnRelease || !editor.value
+      ? outputPayload(resolvedAction, { version: 1, revision: 0, objects: [], appearance: appearance.value }, new Uint8Array(), selection)
+      : editor.value.payload(resolvedAction, selection)
     const result = await invoke<{ cancelled: boolean; warning: string | null }>('output_screenshot', await request)
     if (result.cancelled) { busy.value = false; return }
     if (result.warning) { error.value = result.warning; notice.value = '图片已输出，点击此处退出'; return }
@@ -194,8 +203,17 @@ function key(event: KeyboardEvent) {
   if (heldShortcut('capture.pan', event)) event.preventDefault()
   if (shortcutMatches('capture.cancel', event)) { event.preventDefault(); void cancel(); return }
   if (!ready.value) return
-  if (pinOnRelease && shortcutMatches('capture.finish', event) && (rect.value || hover.value)) {
-    event.preventDefault(); hoverDetection.cancel(); rect.value ??= { ...hover.value! }; void output('pin'); return
+  const quickAction = captureOutputAction(shortcutId => shortcutMatches(shortcutId, event), defaultAction, { pinOnRelease, recordOnRelease })
+  if (quickAction) {
+    const target = resolveQuickSelection({ rect: rect.value, hover: hover.value, gesture })
+    if (target) {
+      event.preventDefault()
+      hoverDetection.cancel()
+      rect.value = target
+      gesture = undefined; selecting.value = false; hover.value = undefined
+      void output(quickAction)
+      return
+    }
   }
   if (shortcutMatches('capture.detect', event)) { event.preventDefault(); detectElements.value = !detectElements.value; snapping.value = true; findWindow(pointer.value) }
   if (shortcutMatches('capture.selectAll', event)) {
@@ -207,7 +225,6 @@ function key(event: KeyboardEvent) {
     const direction = shortcutDirection(`capture.${mode}`, event)
     if (rect.value && direction) { event.preventDefault(); rect.value = nudge(rect.value, direction, mode, info.value!.width, info.value!.height); return }
   }
-  if (!rect.value && hover.value && shortcutMatches('capture.finish', event)) { event.preventDefault(); hoverDetection.cancel(); rect.value = { ...hover.value }; void nextTick(() => output(defaultAction)) }
 }
 function releaseKey(event: KeyboardEvent) { alt.value = heldShortcut('capture.loupe', event) }
 function magnify() {
