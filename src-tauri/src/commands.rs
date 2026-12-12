@@ -331,10 +331,21 @@ async fn capture(app: &AppHandle, mode: &str) -> Result<serde_json::Value> {
     let visible = app
         .get_window("main")
         .is_some_and(|w| w.is_visible().unwrap_or(false));
-    let transitions = screenshot::capture_visibility::Transitions::new(app)?;
-    crate::windows::hide(app)?;
+    let floating_visible = app
+        .get_window("floating-ball")
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    let transitions = if visible || floating_visible {
+        Some(screenshot::capture_visibility::Transitions::new(app)?)
+    } else {
+        None
+    };
+    if visible {
+        crate::windows::hide(app)?;
+    }
     let result = async {
-        screenshot::capture_visibility::flush(app).await?;
+        if visible || floating_visible {
+            screenshot::capture_visibility::flush(app).await?;
+        }
         capture_inner(app, mode).await
     }
     .await;

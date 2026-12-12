@@ -333,9 +333,30 @@ pub async fn get_frozen_screen_info(
             .map_err(crate::error::Error::io)?;
         [position.x.round() as i32, position.y.round() as i32]
     };
+    let pointer_down = primary_mouse_button_down();
     Ok(
-        json!({"capabilities":crate::platform::capabilities(),"origin":[screen.position.x,screen.position.y],"cursor":cursor,"scale":scale,"width":screen.size.width,"height":screen.size.height,"targets":item.targets.iter().map(|t| t.rectangle).collect::<Vec<_>>(),"displays":item.displays,"windowSnapping":settings.window_snapping,"borderWidth":settings.border_width}),
+        json!({"capabilities":crate::platform::capabilities(),"origin":[screen.position.x,screen.position.y],"cursor":cursor,"pointerDown":pointer_down,"scale":scale,"width":screen.size.width,"height":screen.size.height,"targets":item.targets.iter().map(|t| t.rectangle).collect::<Vec<_>>(),"displays":item.displays,"windowSnapping":settings.window_snapping,"borderWidth":settings.border_width}),
     )
+}
+
+fn primary_mouse_button_down() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::{
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON},
+            WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON},
+        };
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+            VK_RBUTTON
+        } else {
+            VK_LBUTTON
+        };
+        (GetAsyncKeyState(i32::from(button.0)) as u16 & 0x8000) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 pub fn take_frozen(app: &AppHandle) -> crate::error::Result<(Arc<image::RgbaImage>, [u32; 4])> {

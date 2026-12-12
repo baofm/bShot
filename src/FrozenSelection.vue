@@ -5,6 +5,7 @@ import AnnotationEditor from './screenshot/AnnotationEditor.vue'
 import LongScreenshot from './screenshot/LongScreenshot.vue'
 import { contain, resize, nudge, displayAt, type Rect, type Point } from './screenshot/geometry'
 import { HoverDetection } from './screenshot/hover-detection'
+import { PointerEntryState } from './screenshot/pointer-entry'
 import { withFrozenPixels } from './screenshot/frozen-pixels'
 import { isMac } from './platform'
 import SelectionTools from './screenshot/SelectionTools.vue'
@@ -15,7 +16,7 @@ import { loadWatermarkPreferences } from './screenshot/watermark'
 import { localShortcutFromEvent, modifierKeys } from './builtin-shortcuts'
 import { shortcutMatches, shortcutDirection, shortcutHint, gestureMatches, heldShortcut, matchedBinding, modifierTap } from './builtin-shortcut-runtime'
 
-interface ScreenInfo { capabilities: { recording: boolean; longScreenshot: boolean }; origin: [number, number]; cursor: [number, number]; scale: number; width: number; height: number; targets: [number, number, number, number][]; displays: [number, number, number, number][]; windowSnapping: boolean; borderWidth: number }
+interface ScreenInfo { capabilities: { recording: boolean; longScreenshot: boolean }; origin: [number, number]; cursor: [number, number]; pointerDown?: boolean; scale: number; width: number; height: number; targets: [number, number, number, number][]; displays: [number, number, number, number][]; windowSnapping: boolean; borderWidth: number }
 const params = new URLSearchParams(location.search), id = params.get('request')!, defaultAction = params.get('action') ?? 'copy'
 const recordOnRelease = params.get('mode') === 'frozen-record'
 const pinOnRelease = params.get('mode') === 'frozen-pin' || recordOnRelease
@@ -57,6 +58,7 @@ const toolbarBounds = computed(() => {
 const toolbarStyle = computed(() => ({ left: `${toolbarBounds.value.x}px`, top: `${toolbarBounds.value.y}px` }))
 const loupeStyle = computed(() => ({ left: `${Math.max(display.value.x + 4, Math.min(display.value.x + display.value.width - 166, pointer.value.x / scale.value + 18))}px`, top: `${Math.max(display.value.y + 4, Math.min(display.value.y + display.value.height - 204, pointer.value.y / scale.value + 22))}px` }))
 let gesture: { start: Point; last: Point; original: Rect; initial: Rect; kind: string } | undefined, disposed = false, pixelSource: HTMLCanvasElement | undefined, frame = 0
+const pointerEntry = new PointerEntryState()
 // macOS IPC owns these bytes. Keep them for the loupe so pointer movement never
 // waits on a synchronous GPU readback. Windows' shared mapping is released by
 // withFrozenPixels and must not be retained here.
@@ -92,8 +94,40 @@ function findWindow(p: Point, initial = false) {
   const right = Math.min(screen.width, target[0] + target[2] - screen.origin[0]), bottom = Math.min(screen.height, target[1] + target[3] - screen.origin[1])
   return hoverDetection.move(p, targetIndex, { x, y, width: right - x, height: bottom - y }, detectElements.value, scale.value, initial)
 }
+function beginGesture(event: PointerEvent, kind: string, start: Point) {
+  hoverDetection.cancel()
+  hover.value = undefined
+  const original = rect.value ? { ...rect.value } : { x: start.x, y: start.y, width: 0, height: 0 }
+  gesture = { start, last: start, kind, original, initial: { ...original } }
+  selecting.value = kind === 'new'
+  try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId) } catch {}
+}
+function finishGesture(event: PointerEvent) {
+  if (!gesture) return
+  const g = gesture, p = point(event), click = Math.hypot(p.x - g.start.x, p.y - g.start.y) < 3 && g.kind === 'new'
+  if (click) rect.value = hover.value ? { ...hover.value } : undefined
+  else applyDrag(event, p)
+  gesture = undefined; selecting.value = false; hover.value = undefined
+  if (pinOnRelease && g.kind === 'new' && rect.value) {
+    if (rect.value.width > 1 && rect.value.height > 1) void output('pin')
+    else rect.value = undefined
+  }
+}
+function applyDrag(event: PointerEvent, p: Point) {
+  const g = gesture!
+  if (gestureMatches('capture.pan', event)) {
+    const active = rect.value ?? g.original
+    rect.value = contain({ ...active, x: active.x + p.x - g.last.x, y: active.y + p.y - g.last.y }, info.value!.width, info.value!.height)
+    const dx = rect.value.x - active.x, dy = rect.value.y - active.y
+    g.original = { ...g.original, x: g.original.x + dx, y: g.original.y + dy }
+    g.start = { x: g.start.x + dx, y: g.start.y + dy }
+  } else rect.value = resize(g.original, g.kind === 'new' ? 'se' : g.kind, g.start, p, { x: info.value!.width, y: info.value!.height }, event.shiftKey, g.kind !== 'new' && event.altKey)
+  g.last = p
+  magnify()
+}
 function down(event: PointerEvent, kind = 'new') {
   if (!ready.value || locked.value || scrolling.value || event.button !== 0 || gesture) return
+  pointerEntry.onPointerDown()
   hoverDetection.cancel()
   if (kind === 'new' && rect.value) return
   event.preventDefault()
@@ -106,30 +140,22 @@ function down(event: PointerEvent, kind = 'new') {
 function move(event: PointerEvent) {
   if (!info.value || !ready.value) return
   const p = point(event); pointer.value = p; alt.value = gestureMatches('capture.loupe', event)
-  if (!gesture) { if (!rect.value) findWindow(p); magnify(); return }
-  const g = gesture
-  if (gestureMatches('capture.pan', event)) {
-    const active = rect.value ?? g.original
-    rect.value = contain({ ...active, x: active.x + p.x - g.last.x, y: active.y + p.y - g.last.y }, info.value.width, info.value.height)
-    const dx = rect.value.x - active.x, dy = rect.value.y - active.y
-    g.original = { ...g.original, x: g.original.x + dx, y: g.original.y + dy }
-    g.start = { x: g.start.x + dx, y: g.start.y + dy }
-  } else rect.value = resize(g.original, g.kind === 'new' ? 'se' : g.kind, g.start, p, { x: info.value.width, y: info.value.height }, event.shiftKey, g.kind !== 'new' && event.altKey)
-  g.last = p
-  magnify()
+  if (!gesture) {
+    const start = pointerEntry.adoptDragOnMove(event.buttons, p, !rect.value && !locked.value && !scrolling.value)
+    if (!start) { if (!rect.value) findWindow(p); magnify(); return }
+    beginGesture(event, 'new', start)
+  } else if ((event.buttons & 1) === 0) {
+    pointerEntry.adoptDragOnMove(event.buttons, p, false)
+    finishGesture(event)
+    return
+  }
+  applyDrag(event, p)
 }
 function up(event: PointerEvent) {
   if (!gesture || event.button !== 0) return
-  const g = gesture, p = point(event), click = Math.hypot(p.x - g.start.x, p.y - g.start.y) < 3 && g.kind === 'new'
-  if (click) rect.value = hover.value ? { ...hover.value } : undefined
-  else move(event)
-  gesture = undefined; selecting.value = false; hover.value = undefined
-  if (pinOnRelease && g.kind === 'new' && rect.value) {
-    if (rect.value.width > 1 && rect.value.height > 1) void output('pin')
-    else rect.value = undefined
-  }
+  finishGesture(event)
 }
-function cancelDrag() { if (gesture && gesture.kind !== 'new') rect.value = gesture.initial; else if (gesture) rect.value = undefined; gesture = undefined; selecting.value = false }
+function cancelDrag() { pointerEntry.onCancelDrag(); if (gesture && gesture.kind !== 'new') rect.value = gesture.initial; else if (gesture) rect.value = undefined; gesture = undefined; selecting.value = false }
 async function cancel() {
   if (busy.value && !scrolling.value) return
   hoverDetection.cancel()
@@ -303,7 +329,7 @@ async function reveal() {
     if (performance.now() >= deadline) throw new Error('截图窗口尺寸未就绪，请重试')
     // Hidden WebViews can pause rAF. Yield a timer so a native layout/DPI
     // correction reaches the renderer before the next readiness handshake.
-    await new Promise(resolve => setTimeout(resolve, 32))
+    await new Promise(resolve => setTimeout(resolve, 16))
   }
 }
 onMounted(async () => {
@@ -318,7 +344,7 @@ onMounted(async () => {
     syncViewportScale()
     pointer.value = { x: metadata.cursor[0] - metadata.origin[0], y: metadata.cursor[1] - metadata.origin[1] }
     appearance.value = defaultAppearance(metadata.borderWidth)
-    const initialSelection = findWindow(pointer.value, true)
+    const initialSelection = metadata.pointerDown ? undefined : findWindow(pointer.value, true)
     // One lossless canvas backs the desktop and annotation source.
     // PNG compression and thumbnails are only needed after choosing an output.
     pixelSource = image.value!; pixelSource.width = metadata.width; pixelSource.height = metadata.height
@@ -331,12 +357,13 @@ onMounted(async () => {
     })
     await initialSelection
     if (disposed) return
+    pointerEntry.arm(pointer.value)
     ready.value = true; performance.mark('screenshot:ready')
     // Wait for both the native frame and the CSS viewport to cover the desktop.
     await reveal()
     if (disposed) return
     performance.mark('screenshot:shown')
-    if (!pinOnRelease || recordOnRelease) {
+    if (recordOnRelease) {
       await nextTick()
       requestAnimationFrame(() => {
         if (!disposed) void invoke('prepare_screen_recording', { id }).catch(() => {})

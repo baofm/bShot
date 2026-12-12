@@ -149,12 +149,12 @@ async fn select_window(
     } else {
         displays.clone()
     };
-    let frozen = if mode.starts_with("frozen") {
+    let (frozen, targets) = if mode.starts_with("frozen") {
         timing("before-capture");
         // Host capture already waits for DWM after hiding launcher windows.
         // No additional fixed delay is needed before sampling the desktop.
         let screens = surfaces.clone();
-        tauri::async_runtime::spawn_blocking(move || {
+        let capture_task = tauri::async_runtime::spawn_blocking(move || {
             screens
                 .iter()
                 .map(|r| {
@@ -164,11 +164,15 @@ async fn select_window(
                     Ok(Arc::new(rgba))
                 })
                 .collect::<Result<Vec<_>>>()
-        })
-        .await
-        .map_err(|e| Error::new("IO_ERROR", e.to_string()))??
+        });
+        let targets_task = tauri::async_runtime::spawn_blocking(crate::screenshot::windows::targets);
+        let (captured, targets) = tokio::join!(capture_task, targets_task);
+        let frozen = captured
+            .map_err(|e| Error::new("IO_ERROR", e.to_string()))??;
+        let targets = targets.unwrap_or_default();
+        (frozen, targets)
     } else {
-        vec![]
+        (vec![], vec![])
     };
     if cancellation.is_cancelled() {
         return Ok(Value::Null);
@@ -176,11 +180,6 @@ async fn select_window(
     timing("captured");
     let (sender, receiver) = oneshot::channel();
     let (first_frame, first_frame_ready) = oneshot::channel();
-    let targets = if mode.starts_with("frozen") {
-        crate::screenshot::windows::targets()
-    } else {
-        vec![]
-    };
     {
         let mut pending = state.pending.lock_unpoisoned();
         if !pending.is_empty() {
@@ -409,10 +408,9 @@ pub fn prepare_screen_recording(
     let item = pending.get(&id).filter(|item| {
         !item.output_done && item.windows.iter().any(|screen| screen.label == webview.label())
     }).ok_or("截图已结束或来源无效")?;
-    if crate::platform::capabilities().recording && matches!(item.mode.as_str(), "frozen" | "frozen-record") {
-        // Called after the frozen desktop is ready so creating recorder views
-        // cannot delay the first interactive selection frame. Holding pending
-        // orders this request before cancellation releases the warmed windows.
+    if crate::platform::capabilities().recording && item.mode == "frozen-record" {
+        // Warm recorder views only for dedicated screen-recording selection so
+        // ordinary screenshots never stall the UI thread creating unused WebViews.
         crate::recording::prepare(&app);
     }
     Ok(())
