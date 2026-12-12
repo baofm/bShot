@@ -43,12 +43,20 @@ pub async fn show_frozen_screen(
                 if changed || !layout::viewport_matches(viewport, screen.size, window.scale_factor().map_err(Error::io)?) {
                     return Ok(false);
                 }
+                let button_down = primary_mouse_button_down();
+                show_and_focus_windows(&window, button_down)?;
+                let _ = webview.set_focus();
+                if button_down {
+                    spawn_entry_drag_bridge(handle.clone(), id.clone(), label.clone());
+                }
             }
             #[cfg(not(windows))]
-            let _ = screen;
-            window.show().map_err(crate::error::Error::io)?;
-            let _ = window.set_focus();
-            let _ = webview.set_focus();
+            {
+                let _ = screen;
+                window.show().map_err(crate::error::Error::io)?;
+                let _ = window.set_focus();
+                let _ = webview.set_focus();
+            }
             if let Some(ready) = item.first_frame.take() {
                 let _ = ready.send(());
             }
@@ -357,6 +365,158 @@ fn primary_mouse_button_down() -> bool {
     {
         false
     }
+}
+
+/// When the user presses the global shortcut and the primary mouse button at
+/// the same time, the underlying window may already hold Win32 mouse capture
+/// (`SetCapture`), intercepting all `WM_MOUSEMOVE` events until release.
+/// Cancel and detach any foreign capture before showing and focusing the overlay.
+#[cfg(windows)]
+fn show_and_focus_windows(
+    window: &tauri::WebviewWindow,
+    button_down: bool,
+) -> crate::error::Result<()> {
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, POINT, WPARAM},
+        System::Threading::{AttachThreadInput, GetCurrentThreadId},
+        UI::{
+            Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
+            WindowsAndMessaging::{
+                GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo,
+                GetWindowThreadProcessId, PostMessageW, SetForegroundWindow, WM_CANCELMODE,
+                WindowFromPoint,
+            },
+        },
+    };
+    let my_hwnd = HWND(window.hwnd().map_err(crate::error::Error::io)?.0 as *mut _);
+    let my_pid = std::process::id();
+    let my_tid = unsafe { GetCurrentThreadId() };
+    let mut capture_hwnds = Vec::with_capacity(2);
+    let mut target_tids = Vec::with_capacity(2);
+    unsafe {
+        let mut inspect_thread = |tid: u32| {
+            let mut info = GUITHREADINFO {
+                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
+            };
+            if GetGUIThreadInfo(tid, &mut info).is_ok() && !info.hwndCapture.0.is_null() {
+                let mut pid = 0u32;
+                let cap_tid = GetWindowThreadProcessId(info.hwndCapture, Some(&mut pid));
+                if pid != my_pid {
+                    if !capture_hwnds.contains(&info.hwndCapture) {
+                        capture_hwnds.push(info.hwndCapture);
+                    }
+                    if cap_tid != 0 && cap_tid != my_tid && !target_tids.contains(&cap_tid) {
+                        target_tids.push(cap_tid);
+                    }
+                }
+            }
+        };
+        inspect_thread(0);
+        let mut cursor = POINT::default();
+        if GetCursorPos(&mut cursor).is_ok() {
+            let under = WindowFromPoint(cursor);
+            if !under.0.is_null() {
+                let mut pid = 0u32;
+                let tid = GetWindowThreadProcessId(under, Some(&mut pid));
+                if pid != my_pid && tid != 0 {
+                    inspect_thread(tid);
+                }
+            }
+        }
+        if button_down || !capture_hwnds.is_empty() {
+            let fg = GetForegroundWindow();
+            if !fg.0.is_null() {
+                let mut fg_pid = 0u32;
+                let fg_tid = GetWindowThreadProcessId(fg, Some(&mut fg_pid));
+                if fg_pid != my_pid
+                    && fg_tid != 0
+                    && fg_tid != my_tid
+                    && !target_tids.contains(&fg_tid)
+                {
+                    target_tids.push(fg_tid);
+                }
+            }
+        }
+        for hwnd in &capture_hwnds {
+            let _ = PostMessageW(Some(*hwnd), WM_CANCELMODE, WPARAM(0), LPARAM(0));
+        }
+        let mut attached = Vec::with_capacity(target_tids.len());
+        if button_down || !capture_hwnds.is_empty() {
+            for tid in target_tids {
+                if AttachThreadInput(my_tid, tid, true).as_bool() {
+                    attached.push(tid);
+                }
+            }
+        }
+        let show_result = window.show().map_err(crate::error::Error::io);
+        if show_result.is_ok() {
+            if !attached.is_empty() {
+                let _ = SetForegroundWindow(my_hwnd);
+            }
+            if !capture_hwnds.is_empty() {
+                let _ = SetCapture(my_hwnd);
+                let _ = ReleaseCapture();
+            }
+            let _ = window.set_focus();
+        }
+        for tid in attached {
+            let _ = AttachThreadInput(my_tid, tid, false);
+        }
+        show_result
+    }
+}
+
+/// Fallback cursor/button bridge while the primary mouse button remains held
+/// from before overlay reveal (e.g. if an elevated window retained capture).
+/// Exits as soon as the button is released or the capture session ends.
+#[cfg(windows)]
+fn spawn_entry_drag_bridge(app: AppHandle, id: String, label: String) {
+    use tauri::Emitter;
+    use windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
+    tauri::async_runtime::spawn(async move {
+        let mut last: Option<[i32; 2]> = None;
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            if std::time::Instant::now() >= deadline {
+                break;
+            }
+            let active = app
+                .state::<Selection>()
+                .pending
+                .lock_unpoisoned()
+                .get(&id)
+                .is_some_and(|item| !item.output_done && !item.refreshing);
+            if !active {
+                break;
+            }
+            let mut pt = POINT::default();
+            let ok = unsafe { GetCursorPos(&mut pt) }.is_ok();
+            let down = primary_mouse_button_down();
+            if ok {
+                let pos = [pt.x, pt.y];
+                if !down {
+                    let _ = app.emit_to(
+                        &label,
+                        "frozen-entry-drag",
+                        json!({"id": id, "x": pos[0], "y": pos[1], "down": false}),
+                    );
+                    break;
+                }
+                if last != Some(pos) {
+                    last = Some(pos);
+                    let _ = app.emit_to(
+                        &label,
+                        "frozen-entry-drag",
+                        json!({"id": id, "x": pos[0], "y": pos[1], "down": true}),
+                    );
+                }
+            } else if !down {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(8)).await;
+        }
+    });
 }
 
 pub fn take_frozen(app: &AppHandle) -> crate::error::Result<(Arc<image::RgbaImage>, [u32; 4])> {

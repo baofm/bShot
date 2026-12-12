@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from './api/invoke'
 import AnnotationEditor from './screenshot/AnnotationEditor.vue'
 import LongScreenshot from './screenshot/LongScreenshot.vue'
@@ -57,7 +58,8 @@ const toolbarBounds = computed(() => {
 })
 const toolbarStyle = computed(() => ({ left: `${toolbarBounds.value.x}px`, top: `${toolbarBounds.value.y}px` }))
 const loupeStyle = computed(() => ({ left: `${Math.max(display.value.x + 4, Math.min(display.value.x + display.value.width - 166, pointer.value.x / scale.value + 18))}px`, top: `${Math.max(display.value.y + 4, Math.min(display.value.y + display.value.height - 204, pointer.value.y / scale.value + 22))}px` }))
-let gesture: { start: Point; last: Point; original: Rect; initial: Rect; kind: string } | undefined, disposed = false, pixelSource: HTMLCanvasElement | undefined, frame = 0
+let gesture: { start: Point; last: Point; original: Rect; initial: Rect; kind: string; entryDrag?: boolean } | undefined, disposed = false, pixelSource: HTMLCanvasElement | undefined, frame = 0
+let entryDragDone = false, unlistenEntryDrag: UnlistenFn | undefined
 const pointerEntry = new PointerEntryState()
 // macOS IPC owns these bytes. Keep them for the loupe so pointer movement never
 // waits on a synchronous GPU readback. Windows' shared mapping is released by
@@ -94,39 +96,70 @@ function findWindow(p: Point, initial = false) {
   const right = Math.min(screen.width, target[0] + target[2] - screen.origin[0]), bottom = Math.min(screen.height, target[1] + target[3] - screen.origin[1])
   return hoverDetection.move(p, targetIndex, { x, y, width: right - x, height: bottom - y }, detectElements.value, scale.value, initial)
 }
-function beginGesture(event: PointerEvent, kind: string, start: Point) {
+function beginEntryGesture(start: Point, event?: PointerEvent) {
   hoverDetection.cancel()
   hover.value = undefined
   const original = rect.value ? { ...rect.value } : { x: start.x, y: start.y, width: 0, height: 0 }
-  gesture = { start, last: start, kind, original, initial: { ...original } }
-  selecting.value = kind === 'new'
-  try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId) } catch {}
+  gesture = { start, last: start, kind: 'new', original, initial: { ...original }, entryDrag: true }
+  selecting.value = true
+  if (event) {
+    try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId) } catch {}
+  }
 }
-function finishGesture(event: PointerEvent) {
+function finishGestureAt(p: Point, pan = false, shiftKey = false, altKey = false) {
   if (!gesture) return
-  const g = gesture, p = point(event), click = Math.hypot(p.x - g.start.x, p.y - g.start.y) < 3 && g.kind === 'new'
+  const g = gesture, click = Math.hypot(p.x - g.start.x, p.y - g.start.y) < 3 && g.kind === 'new'
   if (click) rect.value = hover.value ? { ...hover.value } : undefined
-  else applyDrag(event, p)
+  else applyDragPoint(p, pan, shiftKey, altKey)
   gesture = undefined; selecting.value = false; hover.value = undefined
   if (pinOnRelease && g.kind === 'new' && rect.value) {
     if (rect.value.width > 1 && rect.value.height > 1) void output('pin')
     else rect.value = undefined
   }
 }
-function applyDrag(event: PointerEvent, p: Point) {
+function applyDragPoint(p: Point, pan = false, shiftKey = false, altKey = false) {
   const g = gesture!
-  if (gestureMatches('capture.pan', event)) {
+  if (pan) {
     const active = rect.value ?? g.original
     rect.value = contain({ ...active, x: active.x + p.x - g.last.x, y: active.y + p.y - g.last.y }, info.value!.width, info.value!.height)
     const dx = rect.value.x - active.x, dy = rect.value.y - active.y
     g.original = { ...g.original, x: g.original.x + dx, y: g.original.y + dy }
     g.start = { x: g.start.x + dx, y: g.start.y + dy }
-  } else rect.value = resize(g.original, g.kind === 'new' ? 'se' : g.kind, g.start, p, { x: info.value!.width, y: info.value!.height }, event.shiftKey, g.kind !== 'new' && event.altKey)
+  } else rect.value = resize(g.original, g.kind === 'new' ? 'se' : g.kind, g.start, p, { x: info.value!.width, y: info.value!.height }, shiftKey, g.kind !== 'new' && altKey)
   g.last = p
   magnify()
 }
+function handleEntryDrag(payload: { id: string; x: number; y: number; down: boolean }) {
+  if (disposed || entryDragDone || payload.id !== id || !info.value || !ready.value) return
+  const p: Point = {
+    x: Math.round(Math.max(0, Math.min(info.value.width, payload.x - info.value.origin[0]))),
+    y: Math.round(Math.max(0, Math.min(info.value.height, payload.y - info.value.origin[1]))),
+  }
+  pointer.value = p
+  if (!payload.down) {
+    entryDragDone = true
+    pointerEntry.adoptDragOnMove(0, p, false)
+    if (gesture?.entryDrag) {
+      finishGestureAt(p)
+    } else if (!rect.value) {
+      findWindow(p)
+      magnify()
+    }
+    return
+  }
+  if (!gesture) {
+    const start = pointerEntry.adoptDragOnMove(1, p, !rect.value && !locked.value && !scrolling.value)
+    if (!start) { magnify(); return }
+    beginEntryGesture(start)
+    if (p.x === start.x && p.y === start.y) { magnify(); return }
+  } else if (!gesture.entryDrag) {
+    return
+  }
+  applyDragPoint(p)
+}
 function down(event: PointerEvent, kind = 'new') {
   if (!ready.value || locked.value || scrolling.value || event.button !== 0 || gesture) return
+  entryDragDone = true
   pointerEntry.onPointerDown()
   hoverDetection.cancel()
   if (kind === 'new' && rect.value) return
@@ -143,19 +176,21 @@ function move(event: PointerEvent) {
   if (!gesture) {
     const start = pointerEntry.adoptDragOnMove(event.buttons, p, !rect.value && !locked.value && !scrolling.value)
     if (!start) { if (!rect.value) findWindow(p); magnify(); return }
-    beginGesture(event, 'new', start)
+    beginEntryGesture(start, event)
   } else if ((event.buttons & 1) === 0) {
+    entryDragDone = true
     pointerEntry.adoptDragOnMove(event.buttons, p, false)
-    finishGesture(event)
+    finishGestureAt(p, gestureMatches('capture.pan', event), event.shiftKey, event.altKey)
     return
   }
-  applyDrag(event, p)
+  applyDragPoint(p, gestureMatches('capture.pan', event), event.shiftKey, event.altKey)
 }
 function up(event: PointerEvent) {
   if (!gesture || event.button !== 0) return
-  finishGesture(event)
+  entryDragDone = true
+  finishGestureAt(point(event), gestureMatches('capture.pan', event), event.shiftKey, event.altKey)
 }
-function cancelDrag() { pointerEntry.onCancelDrag(); if (gesture && gesture.kind !== 'new') rect.value = gesture.initial; else if (gesture) rect.value = undefined; gesture = undefined; selecting.value = false }
+function cancelDrag() { entryDragDone = true; pointerEntry.onCancelDrag(); if (gesture && gesture.kind !== 'new') rect.value = gesture.initial; else if (gesture) rect.value = undefined; gesture = undefined; selecting.value = false }
 async function cancel() {
   if (busy.value && !scrolling.value) return
   hoverDetection.cancel()
@@ -253,25 +288,28 @@ function key(event: KeyboardEvent) {
   }
 }
 function releaseKey(event: KeyboardEvent) { alt.value = heldShortcut('capture.loupe', event) }
+function drawLoupe() {
+  if (!pixelSource || !loupe.value || !info.value || scrolling.value || (rect.value && !alt.value)) return
+  const x = Math.min(info.value.width - 1, pointer.value.x), y = Math.min(info.value.height - 1, pointer.value.y), ctx = loupe.value.getContext('2d')!
+  ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, 135, 135)
+  const left = frozenPixels ? 0 : Math.max(0, x - 4), top = frozenPixels ? 0 : Math.max(0, y - 4)
+  const right = frozenPixels ? info.value.width : Math.min(info.value.width, x + 5), bottom = frozenPixels ? info.value.height : Math.min(info.value.height, y + 5)
+  const pixels = frozenPixels ?? pixelSource.getContext('2d')!.getImageData(left, top, right - left, bottom - top).data
+  for (let row = -4; row <= 4; row++) for (let col = -4; col <= 4; col++) {
+    const offset = (Math.max(0, Math.min(bottom - top - 1, y + row - top)) * (right - left) + Math.max(0, Math.min(right - left - 1, x + col - left))) * 4
+    const rgb = pixels.subarray(offset, offset + 3)
+    ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; ctx.fillRect((col + 4) * 15, (row + 4) * 15, 15, 15)
+    if (!row && !col) pixelColor.value = '#' + Array.from(rgb).slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase()
+  }
+  ctx.strokeStyle = '#ffffff33'; ctx.lineWidth = 1
+  for (let i = 15; i < 135; i += 15) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 135); ctx.moveTo(0, i); ctx.lineTo(135, i); ctx.stroke() }
+  ctx.strokeStyle = 'white'; ctx.lineWidth = 2; ctx.strokeRect(60, 60, 15, 15)
+}
 function magnify() {
   if (frame) return
   frame = requestAnimationFrame(() => {
     frame = 0
-    if (!pixelSource || !loupe.value || !info.value || scrolling.value || (rect.value && !alt.value)) return
-    const x = Math.min(info.value.width - 1, pointer.value.x), y = Math.min(info.value.height - 1, pointer.value.y), ctx = loupe.value.getContext('2d')!
-    ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, 135, 135)
-    const left = frozenPixels ? 0 : Math.max(0, x - 4), top = frozenPixels ? 0 : Math.max(0, y - 4)
-    const right = frozenPixels ? info.value.width : Math.min(info.value.width, x + 5), bottom = frozenPixels ? info.value.height : Math.min(info.value.height, y + 5)
-    const pixels = frozenPixels ?? pixelSource.getContext('2d')!.getImageData(left, top, right - left, bottom - top).data
-    for (let row = -4; row <= 4; row++) for (let col = -4; col <= 4; col++) {
-      const offset = (Math.max(0, Math.min(bottom - top - 1, y + row - top)) * (right - left) + Math.max(0, Math.min(right - left - 1, x + col - left))) * 4
-      const rgb = pixels.subarray(offset, offset + 3)
-      ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; ctx.fillRect((col + 4) * 15, (row + 4) * 15, 15, 15)
-      if (!row && !col) pixelColor.value = '#' + Array.from(rgb).slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase()
-    }
-    ctx.strokeStyle = '#ffffff33'; ctx.lineWidth = 1
-    for (let i = 15; i < 135; i += 15) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 135); ctx.moveTo(0, i); ctx.lineTo(135, i); ctx.stroke() }
-    ctx.strokeStyle = 'white'; ctx.lineWidth = 2; ctx.strokeRect(60, 60, 15, 15)
+    drawLoupe()
   })
 }
 function wheel(event: WheelEvent) {
@@ -357,8 +395,12 @@ onMounted(async () => {
     })
     await initialSelection
     if (disposed) return
+    unlistenEntryDrag = await listen<{ id: string; x: number; y: number; down: boolean }>('frozen-entry-drag', event => handleEntryDrag(event.payload))
+    if (disposed) { unlistenEntryDrag(); unlistenEntryDrag = undefined; return }
     pointerEntry.arm(pointer.value)
     ready.value = true; performance.mark('screenshot:ready')
+    await nextTick()
+    drawLoupe()
     // Wait for both the native frame and the CSS viewport to cover the desktop.
     await reveal()
     if (disposed) return
@@ -378,7 +420,7 @@ onMounted(async () => {
     if (!disposed) await reveal().catch(() => {})
   }
 })
-onBeforeUnmount(() => { disposed = true; frozenPixels = undefined; hoverDetection.cancel(); removeEventListener('keydown', key); removeEventListener('keyup', releaseKey); removeEventListener('resize', syncViewportScale); cancelAnimationFrame(frame); if (pixelSource) pixelSource.width = pixelSource.height = 0 })
+onBeforeUnmount(() => { disposed = true; unlistenEntryDrag?.(); unlistenEntryDrag = undefined; frozenPixels = undefined; hoverDetection.cancel(); removeEventListener('keydown', key); removeEventListener('keyup', releaseKey); removeEventListener('resize', syncViewportScale); cancelAnimationFrame(frame); if (pixelSource) pixelSource.width = pixelSource.height = 0 })
 </script>
 
 <template>
