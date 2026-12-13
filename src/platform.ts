@@ -1,5 +1,13 @@
 export const isMac = typeof window !== 'undefined' && /Mac/.test(navigator.platform)
 
+// Text selection keeps the platform's standard copy gesture even when image
+// output shortcuts have been customized.
+export function isCopyShortcut(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'isComposing'>, mac = isMac): boolean {
+  const copy = event.code ? event.code === 'KeyC' : event.key.toLowerCase() === 'c'
+  return copy && !event.isComposing && !event.altKey && !event.shiftKey
+    && (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+}
+
 // Keep storage tokens stable; only platform defaults and presentation change.
 export function platformBinding(id: string, value: string, mac = isMac): string {
   if (!mac) return value

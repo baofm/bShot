@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { shortcutMatches, gestureMatches } from '../builtin-shortcut-runtime'
+import { isCopyShortcut } from '../platform'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { invoke } from '../api/invoke'
 import { colors, lineQuad, markLabels, type Glyph, type Mark, type Point, type Quad, type SelectionMenu } from './pinText'
@@ -131,11 +132,19 @@ function up(event: PointerEvent) {
 
 async function copy() {
   const text = selection.value.map(line => line.map(glyph => glyph.text).join('')).join('\n')
+  // A copy gesture may arrive before pointerup has opened the selection menu.
+  if (!open.value) showMenu()
   try {
     await menuQueue
     await invoke('image_preview_toolbar', { action: 'copy-selection', value: text })
     clear()
   } catch (reason) { emit('error', reason) }
+}
+
+function copySelection() {
+  if (props.busy || !selection.value.length) return false
+  void copy()
+  return true
 }
 
 async function translate() {
@@ -185,8 +194,7 @@ function key(event: KeyboardEvent) {
     const last = rows.value.at(-1)!
     focus.value = last.first + last.line.length
     showMenu()
-  } else if (shortcutMatches('pin.copy', event) && selection.value.length) {
-    void copy()
+  } else if ((isCopyShortcut(event) || shortcutMatches('pin.copy', event)) && copySelection()) {
   } else if (shortcutMatches('pin.close', event) && open.value) {
     clear()
   } else return false
@@ -196,7 +204,7 @@ function key(event: KeyboardEvent) {
 
 watch(() => props.lines, clear)
 onBeforeUnmount(clear)
-defineExpose({ clear, command, key })
+defineExpose({ clear, command, key, copy: copySelection })
 </script>
 <template>
   <svg ref="svg" class="pin-text-layer" :viewBox="`0 0 ${width} ${height}`" @pointermove="move" @pointerup="up" @pointercancel="clear">

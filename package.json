@@ -20,6 +20,7 @@
     "ocr:build": "node scripts/build-ocr-plugin.mjs",
     "verify:ocr-plugins": "node scripts/verify-ocr-plugins.mjs",
     "verify:pin-auto-ocr": "node scripts/verify-pin-auto-ocr.mjs",
+    "verify:pin-text-copy": "node scripts/verify-pin-text-copy.mjs",
     "verify:pin-close": "node scripts/verify-pin-close.mjs",
     "verify:paddle-models": "node scripts/verify-paddle-models.mjs",
     "verify:desktop": "node scripts/verify-desktop.mjs",

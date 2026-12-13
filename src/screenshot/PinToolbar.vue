@@ -40,8 +40,15 @@ function key(event: KeyboardEvent) {
   event.preventDefault()
   void invoke('image_preview_toolbar',{action:'key',value:{modifierTap:modifierTap(event),key:event.key,code:event.code,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,altKey:event.altKey,metaKey:event.metaKey}}).catch(reason=>error.value=String(reason))
 }
+function copy(event: ClipboardEvent) {
+  // AppKit's Copy menu action can reach WKWebView without a DOM keydown.
+  if (event.defaultPrevented || !state.value || !('selection' in state.value)) return
+  event.preventDefault()
+  void command({action:'selectionCopy'})
+}
 onMounted(async()=>{
   addEventListener('keydown',key)
+  addEventListener('copy',copy)
   try {
     stop=await getCurrentWebviewWindow().listen<State>('pin-toolbar-state', event=>state.value=event.payload)
     if(disposed){stop();return}
@@ -53,7 +60,7 @@ onMounted(async()=>{
     measure()
   } catch(reason) { error.value=String(reason) }
 })
-onBeforeUnmount(()=>{disposed=true;observer?.disconnect();mutations?.disconnect();stop?.();removeEventListener('keydown',key)})
+onBeforeUnmount(()=>{disposed=true;observer?.disconnect();mutations?.disconnect();stop?.();removeEventListener('keydown',key);removeEventListener('copy',copy)})
 </script>
 <template><main ref="root" class="pin-toolbar"><PinTextMenu v-if="state && 'selection' in state" :state="state.selection" @command="command" /><AnnotationToolbar v-else-if="state" ref="toolbar" :state="state" @command="command"><template #leading><button class="pin-toolbar-grip" title="拖动编辑栏" aria-label="移动贴图编辑栏" :disabled="state.busy" @pointerdown="drag"><GripVertical :size="15" /></button></template></AnnotationToolbar><p v-if="error" role="alert">{{error}}</p></main></template>
 <style scoped>

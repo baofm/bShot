@@ -281,6 +281,11 @@ function openMenu(event: MouseEvent) {
   void invoke('show_image_preview_menu', { x: event.clientX, y: event.clientY }).catch(showError)
 }
 
+function handleCopy(event: ClipboardEvent) {
+  if (event.defaultPrevented || pending.value || layout.value) return
+  if (textLayer.value?.copy()) event.preventDefault()
+}
+
 function handleKey(event: KeyboardEvent) {
   if (event.isComposing || event.repeat) return
   if (editor.value?.modalOpen) { editor.value.key(event); return }
@@ -337,6 +342,7 @@ function releaseImage() {
 onMounted(async () => {
   window.addEventListener('resize', resize)
   window.addEventListener('keydown', handleKey)
+  window.addEventListener('copy', handleCopy)
   window.addEventListener('pagehide', releaseImage, { once: true })
   try {
     const registered = await Promise.all([
@@ -400,6 +406,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   releaseImage()
   window.removeEventListener('keydown', handleKey)
+  window.removeEventListener('copy', handleCopy)
   window.removeEventListener('resize', resize)
   window.removeEventListener('pagehide', releaseImage)
 })
