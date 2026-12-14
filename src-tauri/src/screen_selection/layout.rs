@@ -3,7 +3,9 @@ use super::*;
 use windows::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::ClientToScreen,
-    UI::WindowsAndMessaging::{GetClientRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos},
+    UI::WindowsAndMessaging::{
+        GetClientRect, SWP_NOACTIVATE, SWP_NOSENDCHANGING, SWP_NOZORDER, SetWindowPos,
+    },
 };
 
 // Call only on the window thread. Separate asynchronous move/resize messages
@@ -36,7 +38,7 @@ pub(super) fn ensure(
             position.y,
             size.width as i32,
             size.height as i32,
-            SWP_NOACTIVATE | SWP_NOZORDER,
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSENDCHANGING,
         )
         .map_err(Error::io)?;
     }

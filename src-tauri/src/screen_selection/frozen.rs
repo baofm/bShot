@@ -45,6 +45,9 @@ pub async fn show_frozen_screen(
                 }
                 let button_down = primary_mouse_button_down();
                 show_and_focus_windows(&window, button_down)?;
+                // Re-verify bounds immediately after reveal in case ShowWindow
+                // or activation triggered a late Windows DPI/placement adjustment.
+                let _ = layout::ensure(&webview.window(), screen.position, screen.size);
                 let _ = webview.set_focus();
                 if button_down {
                     spawn_entry_drag_bridge(handle.clone(), id.clone(), label.clone());
