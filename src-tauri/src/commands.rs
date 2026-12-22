@@ -178,7 +178,7 @@ pub async fn save_settings(app: AppHandle, webview: Webview, settings: Settings)
 pub(crate) fn validate_settings(settings:&Settings,previous:Option<&Settings>)->Result<()> {
     settings.screenshot.validate()?;
     settings.pin_shadow.validate()?;
-    settings.save.validate()?;
+    settings.save.validate_update(previous.map(|prev|&prev.save))?;
     shortcuts(settings)?;
     crate::builtin_shortcuts::validate(settings,previous)
 }

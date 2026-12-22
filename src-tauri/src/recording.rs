@@ -763,21 +763,32 @@ pub async fn recording_export(
     let window = app
         .get_webview_window("recording")
         .ok_or("录屏窗口已关闭")?;
-    let path = rfd::AsyncFileDialog::new()
+    let save = app
+        .state::<crate::state::AppState>()
+        .settings
+        .lock_unpoisoned()
+        .save
+        .clone();
+    let mut dialog = rfd::AsyncFileDialog::new()
         .set_parent(&window)
         .add_filter(format.to_uppercase(), &[&format])
         .set_file_name(format!(
             "bShot_{}.{}",
             chrono::Local::now().format("%Y-%m-%d_%H-%M-%S"),
             format
-        ))
-        .save_file()
-        .await;
+        ));
+    if let Some(directory) = save.existing_directory() {
+        dialog = dialog.set_directory(directory);
+    }
+    let path = dialog.save_file().await;
     let Some(path) = path else {
         s.data.lock_unpoisoned().phase = "playback".into();
         return Ok(None);
     };
-    let target = path.path().to_path_buf();
+    let mut target = path.path().to_path_buf();
+    if target.extension().is_none() {
+        target.set_extension(&format);
+    }
     let saved = target.to_string_lossy().to_string();
     let task = s.clone();
     let app_dir = app.state::<crate::state::AppState>().data_dir.clone();

@@ -69,8 +69,9 @@ fn prepare(app: &AppHandle, mut backup: Backup) -> Result<serde_json::Value> {
     if crate::builtin_shortcuts::migrate_single_binding(&mut backup.settings) {
         warnings.push("内置快捷键现仅支持一组按键，备份中的每项操作将保留第一组按键。".into());
     }
-    let directory = &backup.settings.save.directory;
-    if !directory.is_empty() && !std::path::Path::new(directory).is_dir() {
+    if !backup.settings.save.directory.is_empty()
+        && backup.settings.save.existing_directory().is_none()
+    {
         backup.settings.save.directory.clear();
         warnings
             .push("备份中的保存目录在本机不可用，恢复时将清除默认目录，可重新选择。".to_string());
@@ -160,6 +161,11 @@ pub async fn settings_backup(
             let mut backup = backup.ok_or("缺少待恢复设置")?;
             backup.validate_format()?;
             crate::builtin_shortcuts::migrate_single_binding(&mut backup.settings);
+            if !backup.settings.save.directory.is_empty()
+                && backup.settings.save.existing_directory().is_none()
+            {
+                backup.settings.save.directory.clear();
+            }
             crate::commands::apply_settings(
                 &app,
                 backup.settings,

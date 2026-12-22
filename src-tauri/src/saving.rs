@@ -10,10 +10,20 @@ impl Default for SaveSettings {
     fn default()->Self{Self{directory:String::new(),template:"截图_{date}_{time}_{ms}".into()}}
 }
 impl SaveSettings {
-    pub fn validate(&self)->Result<()>{
+    pub fn existing_directory(&self)->Option<&std::path::Path>{
+        if self.directory.is_empty(){return None}
+        let path=std::path::Path::new(&self.directory);
+        (path.is_absolute()&&path.is_dir()).then_some(path)
+    }
+    #[cfg(test)]
+    pub fn validate(&self)->Result<()>{self.validate_update(None)}
+    pub fn validate_update(&self,previous:Option<&Self>)->Result<()>{
         if !self.directory.is_empty(){
             let path=std::path::Path::new(&self.directory);
-            if !path.is_absolute()||!path.is_dir(){return Err("保存目录必须是已存在的绝对路径".into())}
+            let unchanged_missing=previous.is_some_and(|prev|prev.directory==self.directory)&&path.is_absolute();
+            if !unchanged_missing&&self.existing_directory().is_none(){
+                return Err("保存目录必须是已存在的绝对路径".into())
+            }
         }
         self.file_name(1920,1080,"png").map(|_|())
     }
@@ -33,10 +43,10 @@ impl SaveSettings {
 
 pub fn dialog(app:&AppHandle,owner:&Window,width:u32,height:u32,extension:&str,title:&str)->Result<rfd::AsyncFileDialog>{
     let settings=app.state::<crate::state::AppState>().settings.lock_unpoisoned().save.clone();
-    settings.validate()?;
+    let file_name=settings.file_name(width,height,extension)?;
     let mut dialog=rfd::AsyncFileDialog::new().set_parent(owner).set_title(title)
-        .set_file_name(settings.file_name(width,height,extension)?).add_filter(if extension=="jpg"{"JPEG 图片"}else{"PNG 图片"},&[extension]);
-    if !settings.directory.is_empty(){dialog=dialog.set_directory(settings.directory)}
+        .set_file_name(file_name).add_filter(if extension=="jpg"{"JPEG 图片"}else{"PNG 图片"},&[extension]);
+    if let Some(directory)=settings.existing_directory(){dialog=dialog.set_directory(directory)}
     Ok(dialog)
 }
 
@@ -49,5 +59,23 @@ pub fn dialog(app:&AppHandle,owner:&Window,width:u32,height:u32,extension:&str,t
         let value=SaveSettings{template:"参考_{width}x{height}_{date}_{time}_{ms}".into(),..Default::default()}.file_name(620,340,"png").unwrap();
         assert!(value.starts_with("参考_620x340_"));assert!(value.ends_with(".png"));assert!(!value.contains('{'));
         assert!(SaveSettings{directory:"relative".into(),..Default::default()}.validate().is_err());
+    }
+    #[test]fn missing_default_directory_falls_back_for_dialogs_and_unrelated_updates(){
+        let dir=tempfile::tempdir().unwrap();
+        let valid=SaveSettings{directory:dir.path().to_string_lossy().into_owned(),..Default::default()};
+        assert_eq!(valid.existing_directory(),Some(dir.path()));
+        assert!(valid.validate().is_ok());
+
+        let missing_path=dir.path().join("removed-folder");
+        let missing=SaveSettings{directory:missing_path.to_string_lossy().into_owned(),..Default::default()};
+        assert_eq!(missing.existing_directory(),None);
+        assert!(missing.validate().is_err());
+        assert!(missing.validate_update(Some(&valid)).is_err());
+        assert!(missing.validate_update(Some(&missing)).is_ok());
+        assert!(missing.file_name(800,600,"png").is_ok());
+
+        let relative=SaveSettings{directory:"relative".into(),..Default::default()};
+        assert_eq!(relative.existing_directory(),None);
+        assert!(relative.validate_update(Some(&relative)).is_err());
     }
 }

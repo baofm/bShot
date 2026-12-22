@@ -70,8 +70,8 @@ pub async fn screenshot_history_batch(
         let mut dialog = rfd::AsyncFileDialog::new()
             .set_parent(&webview.window())
             .set_title("选择批量导出目录");
-        if !settings.directory.is_empty() {
-            dialog = dialog.set_directory(&settings.directory)
+        if let Some(directory) = settings.existing_directory() {
+            dialog = dialog.set_directory(directory)
         }
         let Some(folder) = dialog.pick_folder().await else {
             return Ok(serde_json::json!({"cancelled":true}));
