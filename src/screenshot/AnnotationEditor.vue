@@ -11,7 +11,8 @@ import ShapeControls from './ShapeControls.vue'
 import { arrowMiddle } from './arrow'
 import { caretAt, defaultTextStyle, sizeText, textLocal, textStyleOf, type TextStyle } from './text'
 import { resizeShape, rotateVector, rotationAt, type Point, type ShapeControl } from './shapeTransform'
-import { arrowStyles, bounds, cloneObjects, drawMosaicBrush, hasCorners, hit, lineStyles, mosaicStrengthOf, polylineStyles, render, startMosaicBrush, supportsLine, usesStroke, type Annotation, type ArrowStyle, type LineStyle, type MosaicEffect, type PictureDocument, type Tool } from './canvas'
+import { arrowStyles, bounds, cloneObjects, drawMosaicBrush, hasCorners, hit, lineStyles, mosaicStrengthOf, polylineStyles, render, supportsLine, usesStroke, type Annotation, type ArrowStyle, type LineStyle, type MosaicEffect, type PictureDocument, type Tool } from './canvas'
+import { startMosaicBrush } from './mosaic-preview'
 import { hasVariants, toolButtons, toolGroup, toolVariants, type VariantGroup, type ToolbarState, type ToolbarCommand } from './toolbar'
 import type { Rect } from './geometry'
 import { appearanceStyle, defaultAppearance, borderPadding, type Appearance } from './appearance'
@@ -62,6 +63,7 @@ let gesture: { start: Point; before: Annotation[]; item: Annotation; mode: 'draw
 let polyline: Annotation | undefined, previewPoint: [number, number] | undefined
 let firstPress: Point | undefined
 let brushPreview: ReturnType<typeof startMosaicBrush> | undefined
+function releaseBrush() { brushPreview?.dispose(); brushPreview = undefined }
 const drawingPolyline = ref(false), polygonMode = ref(false)
 const drawingShape = ref(false)
 const selectedItem = computed(() => objects.value.find(item => item.id === selected.value))
@@ -406,10 +408,14 @@ function up(event: PointerEvent) {
     commit(before)
   }
   const finishedBrush = !!brushPreview
-  gesture = undefined; brushPreview = undefined
+  gesture = undefined; releaseBrush()
   if (!finishedBrush) draw()
 }
-function cancelGesture() { if (gesture?.textAnchor !== undefined) { gesture = undefined; return } if (gesture) { objects.value = gesture.before; gesture = undefined; brushPreview = undefined; selected.value = undefined; drawingRect.value = drawingShape.value = false; draw() } }
+function cancelGesture() {
+  releaseBrush()
+  if (gesture?.textAnchor !== undefined) { gesture = undefined; return }
+  if (gesture) { objects.value = gesture.before; gesture = undefined; selected.value = undefined; drawingRect.value = drawingShape.value = false; draw() }
+}
 function restyle(patch: Partial<Annotation>, merge = false) {
   if (polyline) { Object.assign(polyline,patch); draw(); return }
   const item = selectedItem.value
@@ -571,7 +577,7 @@ onMounted(()=>{
   if (props.inline && !props.recording && !props.initial && loadWatermarkPreferences().auto) activateWatermark()
   draw()
 })
-onBeforeUnmount(() => { drawing.cancel(); if (canvas.value) canvas.value.width = canvas.value.height = 0 })
+onBeforeUnmount(() => { drawing.cancel(); releaseBrush(); if (canvas.value) canvas.value.width = canvas.value.height = 0 })
 const toolbarState = computed<ToolbarState>(() => ({
   supportsLongScreenshot: props.supportsLongScreenshot,
   watermark:{...watermark.value}, watermarkEditing:watermarkEditing.value,

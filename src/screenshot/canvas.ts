@@ -1,6 +1,7 @@
 import { arrowPaths, type ArrowStyle } from './arrow'
 import { drawText, hitText, type TextStyle } from './text'
 import { drawWatermark, type WatermarkStyle } from './watermark'
+import type { startMosaicBrush } from './mosaic-preview'
 export { arrowStyles, type ArrowStyle } from './arrow'
 export type Tool = 'rect' | 'ellipse' | 'spotlight' | 'arrow' | 'polyline' | 'pen' | 'highlighter' | 'text' | 'watermark' | 'serial' | 'mosaic' | 'mosaicBrush' | 'eraser' | 'eraserRect'
 export const lineStyles = { solid: '实线', dashed: '虚线', dotted: '点线', dashDot: '点划线', dashDotDot: '双点划线' } as const
@@ -193,12 +194,6 @@ function paintMosaicRegion(ctx: CanvasRenderingContext2D, source: HTMLCanvasElem
   }
   tile.width = tile.height = 0
 }
-export function startMosaicBrush(canvas: HTMLCanvasElement) {
-  const base = document.createElement('canvas')
-  base.width = canvas.width; base.height = canvas.height
-  base.getContext('2d')!.drawImage(canvas, 0, 0)
-  return { base, tiles: new Map<number, HTMLCanvasElement>(), effect: '', strength: 0, previousBox: undefined as ReturnType<typeof bounds> | undefined }
-}
 export function drawMosaicBrush(ctx: CanvasRenderingContext2D, item: Annotation, preview?: ReturnType<typeof startMosaicBrush>) {
   const box = bounds(item)
   if (preview) {
@@ -216,7 +211,7 @@ export function drawMosaicBrush(ctx: CanvasRenderingContext2D, item: Annotation,
   const source = preview?.base ?? ctx.canvas
   const strength = mosaicStrengthOf(item), effect = item.mosaicEffect ?? 'pixelate'
   if (preview && (preview.effect !== effect || preview.strength !== strength)) {
-    preview.tiles.clear(); preview.effect = effect; preview.strength = strength
+    preview.clearTiles(); preview.effect = effect; preview.strength = strength
   }
   // Sample fixed image tiles. Growing the stroke only reveals more of the same
   // effect, including when the pointer reverses direction or reaches an image edge.
@@ -247,6 +242,7 @@ export function drawMosaicBrush(ctx: CanvasRenderingContext2D, item: Annotation,
   for (const { tile, x, y } of patches) {
     ctx.save(); ctx.beginPath(); ctx.rect(x, y, tile.width, tile.height); ctx.clip()
     ctx.drawImage(tile, x, y); ctx.restore()
+    if (!preview) tile.width = tile.height = 0
   }
   ctx.restore()
 }
