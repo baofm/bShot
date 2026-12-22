@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,onMounted,reactive,ref,watch} from 'vue'
 import { invoke } from '../api/invoke'
-import {listen,type UnlistenFn} from '@tauri-apps/api/event'
+import {listen} from '@tauri-apps/api/event'
+import {useTauriListeners} from '../composables/useTauriListeners'
 import {modifierTap,shortcutMatches} from '../builtin-shortcut-runtime'
 import {Circle,Square,Pause,Play,Scissors,MousePointer2,Keyboard,Download,RotateCcw,X,LoaderCircle,GripVertical,Hand,Volume2,VolumeX,Mic,MicOff} from '@lucide/vue'
 import {getCurrentWindow} from '@tauri-apps/api/window'
@@ -17,7 +18,7 @@ const drawing=ref<ToolbarState&{interactive:boolean}>(),capturePanel=ref<HTMLEle
 const toolbar=ref<InstanceType<typeof AnnotationToolbar>>()
 const toolbarState=computed(()=>drawing.value&&({...drawing.value,tool:drawing.value.interactive?drawing.value.tool:null,styleTool:drawing.value.interactive?drawing.value.styleTool:null}))
 let observer:ResizeObserver|undefined,mutations:MutationObserver|undefined,lastHeight=0
-const listeners:UnlistenFn[]=[]
+const listeners=useTauriListeners()
 async function draw(command:ToolbarCommand){try{await invoke('recording_annotation',{command})}catch(cause){error.value=String(cause)}}
 function layout(){
   if(playback.value||disposed||!capturePanel.value)return
@@ -46,7 +47,7 @@ const trimStyle=computed(()=>duration.value>0
   : {left:'0%',width:'0%'})
 const kept=computed(()=>Math.max(0,(edit.end-edit.start)/edit.speed))
 const phase=computed(()=>({ready:'准备录制',countdown:'即将开始',recording:'正在录制',paused:'已暂停',stopping:'正在整理画面',playback:'回放与剪辑',exporting:'正在导出'}[state.value?.phase??'']??'正在准备'))
-let timer:ReturnType<typeof setInterval>,unlisten:UnlistenFn|undefined,disposed=false,statusPending=false
+let timer:ReturnType<typeof setInterval>,disposed=false,statusPending=false
 function time(value:number) {const ms=Math.round(value*1000);return `${Math.floor(ms/60000).toString().padStart(2,'0')}:${Math.floor(ms/1000)%60<10?'0':''}${Math.floor(ms/1000)%60}.${Math.floor(ms%1000/10).toString().padStart(2,'0')}`}
 function accept(next:Status){
   const entering=next.phase==='playback'&&state.value?.phase!=='playback'&&state.value?.phase!=='exporting'
@@ -114,12 +115,20 @@ function key(event:KeyboardEvent){
   }
 }
 onMounted(async()=>{
-  listeners.push(await listen<ToolbarState&{interactive:boolean}>('recording-annotation-state',event=>drawing.value=event.payload))
-  listeners.push(await listen<string>('recording-control',event=>event.payload==='toggle'?toggle():void close()))
-  await poll();await nextTick();observer=new ResizeObserver(layout);mutations=new MutationObserver(layout)
+  if(!await listeners.add(listen<ToolbarState&{interactive:boolean}>('recording-annotation-state',event=>drawing.value=event.payload)))return
+  if(!await listeners.add(listen<string>('recording-control',event=>event.payload==='toggle'?toggle():void close())))return
+  if(!await listeners.add(listen('recording-close-requested',()=>void close())))return
+  await poll();await nextTick()
+  if(disposed)return
+  observer=new ResizeObserver(layout);mutations=new MutationObserver(layout)
   if(capturePanel.value){observer.observe(capturePanel.value);mutations.observe(capturePanel.value,{subtree:true,childList:true,attributes:true})}
-  layout();await draw({action:'sync'});await action('show');unlisten=await listen('recording-close-requested',()=>void close());timer=setInterval(poll,200);window.addEventListener('keydown',key)})
-onBeforeUnmount(()=>{disposed=true;observer?.disconnect();mutations?.disconnect();listeners.forEach(fn=>fn());clearInterval(timer);unlisten?.();window.removeEventListener('keydown',key)})
+  layout();await draw({action:'sync'})
+  if(disposed)return
+  await action('show')
+  if(disposed)return
+  timer=setInterval(poll,200);window.addEventListener('keydown',key)
+})
+onBeforeUnmount(()=>{disposed=true;observer?.disconnect();mutations?.disconnect();clearInterval(timer);window.removeEventListener('keydown',key)})
 </script>
 
 <template>

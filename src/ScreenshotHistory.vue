@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { invoke } from './api/invoke'
-import {listen,type UnlistenFn} from '@tauri-apps/api/event'
+import { listen } from '@tauri-apps/api/event'
+import { useTauriListeners } from './composables/useTauriListeners'
 import CollageDialog from './screenshot/CollageDialog.vue'
 const collageIds=ref<string[]>()
 interface Entry { id: string; width: number; height: number; updatedAt: number; bytes: number; error: string | null; favorite: boolean; note: string; indexed: boolean }
@@ -20,7 +21,7 @@ const filtered=computed(()=>entries.value.filter(entry=>{
 const favoriteCount=computed(()=>entries.value.filter(entry=>entry.favorite).length)
 const indexedCount=computed(()=>entries.value.filter(entry=>entry.indexed).length)
 const selected=ref(new Set<string>()),confirmDelete=ref(false),batchStatus=ref(''),batchErrors=ref<{id:string;message:string}[]>([])
-let unlistenBatch:UnlistenFn|undefined
+const listeners = useTauriListeners()
 function select(id:string,value:boolean){const next=new Set(selected.value);if(value)next.add(id);else next.delete(id);selected.value=next}
 async function batch(action:'export'|'delete'){
   if(busy.value||!selected.value.size)return
@@ -143,9 +144,10 @@ async function action(action: string, id: string | null = null) {
   if (succeeded && (action === 'delete' || action === 'clear')) await refresh()
 }
 onMounted(async () => {
-  unlistenBatch=await listen<{done:number;total:number}>('history-batch-progress',event=>batchStatus.value=`正在处理 ${event.payload.done} / ${event.payload.total}`)
+  if (!await listeners.add(listen<{done:number;total:number}>('history-batch-progress',event=>batchStatus.value=`正在处理 ${event.payload.done} / ${event.payload.total}`))) return
   await refresh()
   await nextTick()
+  if (disposed) return
   // Let the themed list (or load error) paint before exposing the native window.
   // Hidden WebView2 windows can throttle animation frames, so bound the wait.
   await new Promise<void>(resolve => {
@@ -157,7 +159,7 @@ onMounted(async () => {
     catch (cause) { error.value = String(cause) }
   }
 })
-onBeforeUnmount(() => { disposed = true;unlistenBatch?.(); generation++;indexGeneration++;searchGeneration++;clearTimeout(searchTimer); observer?.disconnect(); wanted.clear(); queued.clear(); release() })
+onBeforeUnmount(() => { disposed = true; generation++;indexGeneration++;searchGeneration++;clearTimeout(searchTimer); observer?.disconnect(); wanted.clear(); queued.clear(); release() })
 </script>
 
 <template>

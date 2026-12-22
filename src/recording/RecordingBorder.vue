@@ -2,7 +2,8 @@
 import {canvasPng} from '../screenshot/canvas-png'
 import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
 import { invoke } from '../api/invoke'
-import {emitTo,listen,type UnlistenFn} from '@tauri-apps/api/event'
+import {emitTo,listen} from '@tauri-apps/api/event'
+import {useTauriListeners} from '../composables/useTauriListeners'
 import AnnotationEditor from '../screenshot/AnnotationEditor.vue'
 import type {ToolbarCommand,ToolbarState} from '../screenshot/toolbar'
 import {forwardedKey,shortcutMatches} from '../builtin-shortcut-runtime'
@@ -10,7 +11,7 @@ const editor=ref<InstanceType<typeof AnnotationEditor>>(),base=shallowRef<HTMLCa
 const scale=ref(1/devicePixelRatio),error=ref('')
 const crop=computed(()=>({x:0,y:0,width:base.value?.width??0,height:base.value?.height??0}))
 let state:ToolbarState|undefined,disposed=false,pending=false,dirty=false,surface:HTMLCanvasElement|undefined
-const unlisten:UnlistenFn[]=[]
+const listeners=useTauriListeners()
 let timer:ReturnType<typeof setTimeout>|undefined
 async function publish(next?:ToolbarState){
   if(next)state=next
@@ -55,13 +56,14 @@ function resized(){
   scale.value=base.value && base.value.width>0 && width>0 ? width/base.value.width : 1/devicePixelRatio
 }
 onMounted(async()=>{
-  unlisten.push(await listen<ToolbarCommand>('recording-annotation-command',event=>command(event.payload)))
-  unlisten.push(await listen<number>('recording-annotation-reset',async event=>{generation.value=event.payload;interactive.value=false;await nextTick();void publish()}))
+  if(!await listeners.add(listen<ToolbarCommand>('recording-annotation-command',event=>command(event.payload))))return
+  if(!await listeners.add(listen<number>('recording-annotation-reset',async event=>{generation.value=event.payload;interactive.value=false;await nextTick();void publish()})))return
   const region=await invoke<{width:number;height:number}>('recording_wait')
+  if(disposed)return
   const image=document.createElement('canvas');image.width=region.width;image.height=region.height;base.value=image
   resized();window.addEventListener('resize',resized);window.addEventListener('keydown',key)
 })
-onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);unlisten.forEach(fn=>fn());window.removeEventListener('resize',resized);window.removeEventListener('keydown',key)})
+onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);window.removeEventListener('resize',resized);window.removeEventListener('keydown',key)})
 </script>
 <template>
   <div class="recording-boundary" :class="{interactive}" :data-interactive="interactive">
