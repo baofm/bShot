@@ -47,6 +47,7 @@ async function check(path, category) {
 }
 for (const [directory, category] of [
   ['src-tauri/resources/ocr/windows-x86_64', 'ocr'],
+  ['src-tauri/resources/translation/windows-x86_64', 'translation'],
   ['src-tauri/resources/ffmpeg', 'ffmpeg'],
 ]) {
   for (const name of (await readdir(join(root, directory))).sort()) {
@@ -57,13 +58,17 @@ for (const [directory, category] of [
   }
 }
 const targetRoot = process.env.CARGO_TARGET_DIR ? resolve(root, process.env.CARGO_TARGET_DIR) : join(root, 'target')
-const buildRoot = join(targetRoot, 'release/build')
-for (const name of (await readdir(buildRoot)).sort()) {
-  if (!name.startsWith('bshot-')) continue
-  const directory = join(buildRoot, name, 'out/tauri-codegen-assets')
-  let files
-  try { files = await readdir(directory) } catch (error) { if (error.code === 'ENOENT') continue; throw error }
-  for (const file of files.sort()) await check(join(directory, file), 'frontend')
+async function cachedFiles(directory) {
+  try { return (await readdir(directory)).sort() }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error }
+}
+for (const profile of ['release', 'x86_64-pc-windows-msvc/release']) {
+  const buildRoot = join(targetRoot, profile, 'build')
+  for (const name of await cachedFiles(buildRoot)) {
+    if (!name.startsWith('bshot-')) continue
+    const directory = join(buildRoot, name, 'out/tauri-codegen-assets')
+    for (const file of await cachedFiles(directory)) await check(join(directory, file), 'frontend')
+  }
 }
 // Identical assets may occur in multiple build caches. Count each file interval once.
 const intervals = new Map()
@@ -77,11 +82,11 @@ for (const record of records) for (const offset of record.offsets) {
 }
 const payloads = [...intervals.values()].sort((a, b) => a.offset - b.offset)
 for (let i = 1; i < payloads.length; i++) assert.ok(payloads[i].offset >= payloads[i - 1].offset + payloads[i - 1].bytes, 'Overlapping payloads')
-const categoryBytes = { ocr: 0, ffmpeg: 0, frontend: 0, 'obsolete-gzip': 0 }
+const categoryBytes = { ocr: 0, translation: 0, ffmpeg: 0, frontend: 0, 'obsolete-gzip': 0 }
 for (const payload of payloads) categoryBytes[payload.category] += payload.bytes
 const embeddedBytes = Object.values(categoryBytes).reduce((a, b) => a + b, 0)
 categoryBytes.nativeAndMetadata = exe.length - embeddedBytes
-assert.ok(categoryBytes.ocr && categoryBytes.ffmpeg && categoryBytes.frontend, 'Missing resource matches: use the matching Release resource/build caches')
+assert.ok(categoryBytes.ocr && categoryBytes.translation && categoryBytes.ffmpeg && categoryBytes.frontend, 'Missing resource matches: use the matching Release resource/build caches')
 const sectionBreakdown = sections.map(section => {
   const embeddedBytes = payloads.filter(p => p.section === section.name).reduce((n, p) => n + p.bytes, 0)
   return { ...section, embeddedBytes, nativeBytes: section.bytes - embeddedBytes }
