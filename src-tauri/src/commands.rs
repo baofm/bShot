@@ -198,13 +198,30 @@ pub(crate) fn apply_settings(app:&AppHandle,settings:Settings,engine:Option<Opti
     let mut translation_written=false;
     let startup_previous=crate::startup::read(app)?;
     let startup_next=if settings.start_at_login{Some(crate::startup::command()?)}else{None};
-    app.global_shortcut()
-        .unregister_all()
-        .map_err(crate::error::Error::io)?;
+    let installed = shortcuts(&previous).unwrap_or_default();
+    let mut shortcut_errors = Vec::new();
     let result = (|| {
-        for (shortcut, action, name) in next {
-            register(app, shortcut, action, name.clone())
-                .map_err(|e| crate::error::Error::io(format!("{name} 注册失败：{e}")))?;
+        let manager = app.global_shortcut();
+        for item in &installed {
+            if !next.contains(item) && manager.is_registered(item.0) {
+                manager.unregister(item.0).map_err(crate::error::Error::io)?;
+            }
+        }
+        for item in next {
+            let unchanged = installed.contains(&item);
+            let (shortcut, action, name) = item;
+            if unchanged && manager.is_registered(shortcut) {
+                continue;
+            }
+            if let Err(error) = register(app, shortcut, action, name.clone()) {
+                let message = format!("{name} 注册失败：{error}");
+                if !unchanged {
+                    return Err(crate::error::Error::io(message));
+                }
+                // A conflict at startup must not block unrelated settings.
+                // Retry it on save and keep showing the warning until resolved.
+                shortcut_errors.push(message);
+            }
         }
         let bytes = serde_json::to_vec_pretty(&settings).map_err(crate::error::Error::io)?;
         if startup_previous!=startup_next{crate::startup::write(app,startup_next.as_deref())?;}
@@ -231,7 +248,7 @@ pub(crate) fn apply_settings(app:&AppHandle,settings:Settings,engine:Option<Opti
     let builtin_shortcuts = serde_json::json!({"bindings":settings.builtin_shortcuts,"numpadMixed":settings.builtin_numpad_mixed});
     *state.settings.lock_unpoisoned() = settings;
     if pin_auto_ocr_changed { state.pin_ocr_generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }
-    state.shortcut_errors.lock_unpoisoned().clear();
+    *state.shortcut_errors.lock_unpoisoned() = shortcut_errors;
     screenshot::settings_changed(app);
     crate::image_preview::session::request(app);
     if shadow_changed { crate::image_preview::shadow::settings_changed(app); }
