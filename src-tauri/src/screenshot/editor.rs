@@ -693,7 +693,7 @@ pub async fn screenshot_history_action(
     }
     let handle = app.clone();
     let result = tauri::async_runtime::spawn_blocking(
-        move || -> Result<Option<(Arc<CapturedImage>, Option<Document>)>> {
+        move || -> Result<Option<HistoryOpen>> {
             let state = handle.state::<ScreenshotState>();
             let _guard = state.history_mutation.lock_unpoisoned();
             let root = handle.state::<AppState>().data_dir.join("screenshots");
@@ -712,43 +712,64 @@ pub async fn screenshot_history_action(
                 history::remove(&root, &id)?;
                 return Ok(None);
             }
-            if !["edit", "pin"].contains(&action.as_str()) {
-                return Err("不支持的历史操作".into());
-            }
-            let (record, bytes) = history::read(
-                &root,
-                &id,
-                if action == "edit" {
-                    "original"
-                } else {
-                    "rendered"
-                },
-            )?;
-            let image = Arc::new(
-                CapturedImage::from_png(bytes)
-                ?,
-            );
-            Ok(Some((
-                image,
-                if action == "edit" {
-                    Some(record.document)
-                } else {
-                    None
-                },
-            )))
+            load_history_item(&root, &id, &action).map(Some)
         },
     )
     .await
     .map_err(crate::error::Error::io)??;
-    if let Some((image, document)) = result {
-        if let Some(document) = document {
-            open(&app, image, document)?;
-        } else {
-            crate::image_preview::open(&app, image.clone())?;
-            *app.state::<ScreenshotState>().recent.lock_unpoisoned() = Some(image);
+    match result {
+        Some(HistoryOpen::Edit { original, document }) => open(&app, original, document)?,
+        Some(HistoryOpen::Pin {
+            rendered,
+            original,
+            document,
+        }) => {
+            crate::image_preview::open_at(&app, rendered, original, document, None)?;
         }
+        None => (),
     }
     Ok(())
+}
+
+enum HistoryOpen {
+    Edit {
+        original: Arc<CapturedImage>,
+        document: Document,
+    },
+    Pin {
+        rendered: Arc<CapturedImage>,
+        original: Arc<CapturedImage>,
+        document: Document,
+    },
+}
+
+fn load_history_item(root: &std::path::Path, id: &str, action: &str) -> Result<HistoryOpen> {
+    match action {
+        "edit" => {
+            let (record, bytes) = history::read(root, id, "original")?;
+            let original = Arc::new(CapturedImage::from_png(bytes)?);
+            Ok(HistoryOpen::Edit {
+                original,
+                document: record.document,
+            })
+        }
+        "pin" => {
+            let (record, rendered_bytes) = history::read(root, id, "rendered")?;
+            let (_, original_bytes) = history::read(root, id, "original")?;
+            let rendered = Arc::new(CapturedImage::from_png(rendered_bytes.clone())?);
+            let original = if original_bytes == rendered_bytes {
+                rendered.clone()
+            } else {
+                Arc::new(CapturedImage::from_png(original_bytes)?)
+            };
+            Ok(HistoryOpen::Pin {
+                rendered,
+                original,
+                document: record.document,
+            })
+        }
+        _ => Err("不支持的历史操作".into()),
+    }
 }
 
 pub fn restore_pin(app: &AppHandle) -> Result<()> {
@@ -801,5 +822,90 @@ mod tests {
         let (output, png) = parse_output(&bytes).unwrap();
         assert_eq!(output.document.revision, 3);
         assert_eq!(png, b"png");
+    }
+
+    #[test]
+    fn history_pin_preserves_original_and_editable_document_and_deduplicates_plain_shots() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = crate::screenshot::ScreenshotSettings::default();
+        let original = Arc::new(
+            CapturedImage::from_rgba(image::RgbaImage::from_pixel(
+                16,
+                16,
+                image::Rgba([10, 20, 30, 255]),
+            ))
+            .unwrap(),
+        );
+        let rendered = Arc::new(
+            CapturedImage::from_rgba(image::RgbaImage::from_pixel(
+                24,
+                24,
+                image::Rgba([200, 40, 50, 255]),
+            ))
+            .unwrap(),
+        );
+        let document: Document = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "revision": 4,
+            "appearance": { "radius": 8, "border": 4 },
+            "objects": [{
+                "id": "r1",
+                "kind": "rect",
+                "x": 1.0,
+                "y": 1.0,
+                "w": 8.0,
+                "h": 8.0,
+                "color": "#ff0000",
+                "width": 2.0,
+                "text": "",
+                "points": []
+            }]
+        }))
+        .unwrap();
+        let annotated_id = "a".repeat(32);
+        history::save(
+            dir.path(),
+            &annotated_id,
+            &original,
+            &rendered,
+            document,
+            &settings,
+        )
+        .unwrap();
+        let HistoryOpen::Pin {
+            rendered: pin_rendered,
+            original: pin_original,
+            document: pin_doc,
+        } = load_history_item(dir.path(), &annotated_id, "pin").unwrap()
+        else {
+            panic!("expected pin");
+        };
+        assert!(!Arc::ptr_eq(&pin_rendered, &pin_original));
+        assert_eq!((pin_rendered.summary.width, pin_rendered.summary.height), (24, 24));
+        assert_eq!((pin_original.summary.width, pin_original.summary.height), (16, 16));
+        assert_eq!(pin_doc.revision, 4);
+        assert_eq!(pin_doc.objects.len(), 1);
+        assert_eq!(pin_doc.appearance.radius, 8);
+
+        let plain_id = "b".repeat(32);
+        history::save(
+            dir.path(),
+            &plain_id,
+            &original,
+            &original,
+            Document::default(),
+            &settings,
+        )
+        .unwrap();
+        let HistoryOpen::Pin {
+            rendered: plain_rendered,
+            original: plain_original,
+            document: plain_doc,
+        } = load_history_item(dir.path(), &plain_id, "pin").unwrap()
+        else {
+            panic!("expected pin");
+        };
+        assert!(Arc::ptr_eq(&plain_rendered, &plain_original));
+        assert!(plain_doc.objects.is_empty());
     }
 }
