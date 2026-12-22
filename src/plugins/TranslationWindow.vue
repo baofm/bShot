@@ -13,7 +13,18 @@ const page = shallowRef<Page>(), frame = ref<HTMLIFrameElement>(), url = ref('')
 const listeners = useTauriListeners()
 let disposed = false, observer: MutationObserver | undefined
 let source: string | undefined, sourceError = '', loading = true, sourceGeneration = 0
-let translationGeneration = 0
+let frameEpoch = 0, settingsGeneration = 0, translationGeneration = 0
+let translating = false, cancelling: Promise<void> | undefined
+function cancelTranslation() {
+  translationGeneration++
+  if (!translating) return cancelling
+  translating = false
+  const request = invoke<void>('cancel_translation').finally(() => {
+    if (cancelling === request) cancelling = undefined
+  })
+  cancelling = request
+  return request
+}
 function send(message: Record<string, unknown>) {
   frame.value?.contentWindow?.postMessage({ channel: 'bshot-translation', ...message }, '*')
 }
@@ -31,27 +42,38 @@ async function loadSource() {
 async function receive(event: MessageEvent) {
   if (disposed || event.source !== frame.value?.contentWindow || event.data?.channel !== 'bshot-translation') return
   const message = event.data
-  if (message.type === 'ready') { initialize(); return }
+  if (message.type === 'ready') {
+    // The WindowProxy survives navigation, but the new page reuses request IDs.
+    frameEpoch++
+    void cancelTranslation()?.catch(() => {})
+    initialize()
+    return
+  }
   if (typeof message.requestId !== 'string' || message.requestId.length > 80) return
+  const epoch = frameEpoch
   try {
     let result: unknown
     switch (message.type) {
       case 'translate': {
         if (typeof message.text !== 'string' || typeof message.source !== 'string' || typeof message.target !== 'string' || (message.engine != null && (typeof message.engine !== 'string' || message.engine.length > 80))) throw Error('翻译请求无效')
         const generation = ++translationGeneration
-        result = await invoke('translate_text', { text: message.text, source: message.source, target: message.target, engine: message.engine ?? null })
+        if (cancelling) await cancelling
+        if (disposed || generation !== translationGeneration) throw Error('翻译请求已取消')
+        translating = true
+        try { result = await invoke('translate_text', { text: message.text, source: message.source, target: message.target, engine: message.engine ?? null }) }
+        finally { if (generation === translationGeneration) translating = false }
         if (generation === translationGeneration) { try { localStorage.setItem('translation.target', message.target) } catch { /* Optional preference. */ } }
         break
       }
-      case 'cancel': translationGeneration++; await invoke('cancel_translation'); break
+      case 'cancel': await cancelTranslation(); break
       case 'reload-source': await loadSource(); break
       case 'settings': await invoke('open_translation_plugin_settings', { id: page.value?.urlPath }); break
       case 'copy': await invoke('copy_translation', { text: message.text }); break
       case 'close': await getCurrentWindow().close(); return
       default: return
     }
-    if (!disposed) send({ type: 'response', requestId: message.requestId, result })
-  } catch (reason) { if (!disposed) send({ type: 'response', requestId: message.requestId, error: String(reason) }) }
+    if (!disposed && epoch === frameEpoch) send({ type: 'response', requestId: message.requestId, result })
+  } catch (reason) { if (!disposed && epoch === frameEpoch) send({ type: 'response', requestId: message.requestId, error: String(reason) }) }
 }
 function key(event: KeyboardEvent) { if (event.key === 'Escape') void getCurrentWindow().close() }
 onMounted(async () => {
@@ -60,13 +82,14 @@ onMounted(async () => {
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   try {
     const ok = await listeners.add(listen('translation-settings-changed', async () => {
-      translationGeneration++
+      const revision = ++settingsGeneration
       try {
         const value = await invoke<Page>('get_translation_page')
-        if (disposed) return
+        if (disposed || revision !== settingsGeneration) return
+        void cancelTranslation()?.catch(() => {})
         page.value = value
         send({ type: 'settings', values: value.values, secrets: value.secrets })
-      } catch (reason) { if (!disposed) error.value = String(reason) }
+      } catch (reason) { if (!disposed && revision === settingsGeneration) error.value = String(reason) }
     }))
     if (disposed || !ok) return
     page.value = await invoke<Page>('get_translation_page')
@@ -75,7 +98,7 @@ onMounted(async () => {
     void loadSource()
   } catch (reason) { error.value = String(reason) }
 })
-onBeforeUnmount(() => { disposed = true; sourceGeneration++; observer?.disconnect(); window.removeEventListener('message', receive); window.removeEventListener('keydown', key) })
+onBeforeUnmount(() => { disposed = true; sourceGeneration++; void cancelTranslation()?.catch(() => {}); observer?.disconnect(); window.removeEventListener('message', receive); window.removeEventListener('keydown', key) })
 </script>
 
 <template>

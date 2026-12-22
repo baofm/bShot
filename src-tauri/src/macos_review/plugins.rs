@@ -170,13 +170,7 @@ async fn translation(app: &AppHandle, main: &WebviewWindow, directory: &Path, ch
     let window=app.webview_windows().into_iter().find(|(label,_)|label.starts_with("translation-")).map(|(_,w)|w).ok_or("翻译窗口缺失")?;
     ready_frame(&window,"return document.querySelector('#original')?.value==='Hello world'").await?;
     frame_until(&window,"return !!document.querySelector('#translated')?.value || !!document.querySelector('.failure')?.textContent","翻译请求未结束").await?;
-    // Attaching the native subframe inspector reloads the iframe. Its fresh
-    // request IDs can receive the preceding page's cancelled response. Retry
-    // once through the actual UI, then require a successful live response.
-    if frame(&window,"return document.querySelector('#status').textContent.includes('已取消')").await? == true {
-        frame(&window,"document.querySelector('#translate').click();return true").await?;
-        frame_until(&window,"return !!document.querySelector('#translated')?.value || !!document.querySelector('.failure')?.textContent","翻译重试未结束").await?;
-    }
+    // Inspector attachment reloads the iframe. The first response must belong to the new page.
     snapshot(&window,&directory.join("translation.png")).await?;
     let result=frame(&window,"return {text:document.querySelector('#translated').value,status:document.querySelector('#status').textContent,source:document.querySelector('#original').value}").await?;
     require(result["text"].as_str().is_some_and(|s|s.chars().any(|c|('\u{4e00}'..='\u{9fff}').contains(&c))),&format!("真实 Google 中文翻译失败：{result}"))?;
