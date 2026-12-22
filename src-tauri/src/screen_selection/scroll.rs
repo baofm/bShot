@@ -49,6 +49,26 @@ fn validate_scroll_regions(
     Ok(())
 }
 
+fn reserve_inline_output(active: &Mutex<bool>) -> crate::error::Result<()> {
+    let mut active = active.lock_unpoisoned();
+    if *active {
+        return Err("正在输出截图，请稍候".into());
+    }
+    *active = true;
+    Ok(())
+}
+
+struct InlineOutputGuard(AppHandle);
+impl Drop for InlineOutputGuard {
+    fn drop(&mut self) {
+        *self
+            .0
+            .state::<crate::screenshot::ScreenshotState>()
+            .inline_output
+            .lock_unpoisoned() = false;
+    }
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn screenshot_scroll(
@@ -78,7 +98,14 @@ pub async fn screenshot_scroll(
             let state = app.state::<Selection>();
             let mut pending = state.pending.lock_unpoisoned();
             let item = pending.get_mut(&id).ok_or("截图已结束")?;
-            if item.scroll.is_some() || item.scroll_starting || item.refreshing {
+            if item.scroll.is_some()
+                || item.scroll_starting
+                || item.refreshing
+                || *app
+                    .state::<crate::screenshot::ScreenshotState>()
+                    .inline_output
+                    .lock_unpoisoned()
+            {
                 return Err("长截图已开始".into());
             }
             let screen = item
@@ -170,6 +197,13 @@ pub async fn screenshot_scroll(
         .and_then(|p| p.scroll.clone())
         .ok_or("长截图尚未开始")?;
     if action == "stop" {
+        if *app
+            .state::<crate::screenshot::ScreenshotState>()
+            .inline_output
+            .lock_unpoisoned()
+        {
+            return Err("正在输出截图，请稍候".into());
+        }
         capture.lock_unpoisoned().cancellation.cancel();
         #[cfg(windows)]
         crate::screenshot::scroll_keys::wait_stopped().await?;
@@ -213,6 +247,13 @@ pub async fn screenshot_scroll(
         return Ok(json!({"updated":true}));
     }
     if ["step", "restart", "trim-start", "trim-end"].contains(&action.as_str()) {
+        if *app
+            .state::<crate::screenshot::ScreenshotState>()
+            .inline_output
+            .lock_unpoisoned()
+        {
+            return Err("正在输出截图，请稍候".into());
+        }
         let handle = app.clone();
         return tauri::async_runtime::spawn_blocking(move || {
             let mut capture=capture.try_lock().map_err(|_|"正在处理上一帧")?;
@@ -225,6 +266,8 @@ pub async fn screenshot_scroll(
         }).await.map_err(crate::error::Error::io)?;
     }
     if ["finish", "pin", "copy", "png", "ocr-copy"].contains(&action.as_str()) {
+        reserve_inline_output(&app.state::<crate::screenshot::ScreenshotState>().inline_output)?;
+        let _output_guard = InlineOutputGuard(app.clone());
         let snapshot = capture.clone();
         let image = tauri::async_runtime::spawn_blocking(move || {
             let capture = snapshot.lock_unpoisoned();
@@ -333,4 +376,18 @@ pub async fn read_scroll_preview(
     })
     .await
     .map_err(crate::error::Error::io)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inline_output_reservation_rejects_concurrent_scroll_exports() {
+        let active = Mutex::new(false);
+        reserve_inline_output(&active).expect("first output acquires lock");
+        assert!(reserve_inline_output(&active).is_err());
+        *active.lock_unpoisoned() = false;
+        reserve_inline_output(&active).expect("released lock allows next output");
+    }
 }
