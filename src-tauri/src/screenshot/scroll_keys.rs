@@ -124,8 +124,7 @@ unsafe extern "system" fn hook(code: i32, message: WPARAM, data: LPARAM) -> LRES
                 let tap = TAP.swap(0, Ordering::AcqRel);
                 if tap != 0 && !TAP_BLOCKED.load(Ordering::Acquire)
                     && let Some((index, _)) = BINDINGS
-                        .read()
-                        .unwrap()
+                        .read_unpoisoned()
                         .iter()
                         .find(|(_, chord)| chord.vk == 0 && chord.modifiers == tap)
                     {
@@ -162,8 +161,7 @@ unsafe extern "system" fn hook(code: i32, message: WPARAM, data: LPARAM) -> LRES
                 }
                 .normalized(MIXED.load(Ordering::Acquire));
                 let action = BINDINGS
-                    .read()
-                    .unwrap()
+                    .read_unpoisoned()
                     .iter()
                     .find(|(_, chord)| {
                         chord.vk != 0

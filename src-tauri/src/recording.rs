@@ -137,8 +137,7 @@ fn session(app: &AppHandle, webview: &Webview) -> Result<Arc<Session>> {
     }
     app.state::<Recording>()
         .session
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .clone()
         .ok_or("录屏会话已结束".into())
 }
@@ -529,8 +528,7 @@ fn show_playback(app: &AppHandle, s: &Session) -> Result<()> {
     if app
         .state::<Recording>()
         .session
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .as_ref()
         .is_none_or(|current| current.id != s.id)
     {

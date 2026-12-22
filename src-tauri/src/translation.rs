@@ -34,8 +34,7 @@ pub struct Sessions(Mutex<HashMap<String, Arc<Session>>>);
 fn session(state: &Sessions, label: &str) -> Result<Arc<Session>> {
     state
         .0
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .get(label)
         .cloned()
         .ok_or("翻译窗口已关闭".into())
@@ -108,8 +107,7 @@ pub(super) fn close_plugin_windows(app: &AppHandle, id: &str) {
     let labels: Vec<_> = app
         .state::<Sessions>()
         .0
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .iter()
         .filter(|(_, session)| session.plugin == id)
         .map(|(label, session)| {
@@ -154,8 +152,7 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) -> bo
         if let Some(session) = window
             .state::<Sessions>()
             .0
-            .lock()
-            .unwrap()
+            .lock_unpoisoned()
             .remove(window.label())
         {
             session.cancel.cancel();

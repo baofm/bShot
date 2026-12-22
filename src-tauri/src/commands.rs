@@ -305,8 +305,7 @@ pub async fn run_action(app: &AppHandle, action: &str) -> Result<serde_json::Val
             crate::image_preview::open(app, image.clone())?;
             *app.state::<screenshot::ScreenshotState>()
                 .recent
-                .lock()
-                .unwrap() = Some(image);
+                .lock_unpoisoned() = Some(image);
         }
         "restore-pin" => screenshot::editor::restore_pin(app)?,
         "close-all-pins" => crate::image_preview::close_all(app)?,
@@ -415,8 +414,7 @@ async fn capture_inner(app: &AppHandle, mode: &str) -> Result<serde_json::Value>
         )?;
         *app.state::<screenshot::ScreenshotState>()
             .recent
-            .lock()
-            .unwrap() = Some(image.clone());
+            .lock_unpoisoned() = Some(image.clone());
         if let Err(error) = screenshot::editor::save_history(
             app,
             uuid::Uuid::new_v4().simple().to_string(),

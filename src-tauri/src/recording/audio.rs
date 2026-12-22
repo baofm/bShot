@@ -133,6 +133,7 @@ mod native {
         time::{Duration, Instant},
     };
     use crate::platform::windows::ComApartment;
+    use crate::sync_ext::MutexExt;
     use windows::core::Interface;
     use windows::Win32::{
         Media::Audio::*,
@@ -289,8 +290,7 @@ mod native {
                         };
                         let ranges = s
                             .data
-                            .lock()
-                            .unwrap()
+                            .lock_unpoisoned()
                             .clock
                             .as_ref()
                             .map(|c| c.active_ranges(from, from + length))

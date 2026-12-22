@@ -65,8 +65,7 @@ impl ScreenshotSettings {
 pub fn enabled(app: &AppHandle) -> bool {
     app.state::<AppState>()
         .settings
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .screenshot
         .enabled
 }
@@ -92,8 +91,7 @@ pub fn settings_changed(app: &AppHandle) {
         let settings = app
             .state::<AppState>()
             .settings
-            .lock()
-            .unwrap()
+            .lock_unpoisoned()
             .screenshot
             .clone();
         if let Err(error) = history::cleanup(

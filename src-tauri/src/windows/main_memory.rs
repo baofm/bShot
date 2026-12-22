@@ -134,8 +134,7 @@ fn lower_if_idle(app: &AppHandle, revision: u64) {
         if !app
             .state::<MainMemory>()
             .0
-            .lock()
-            .unwrap()
+            .lock_unpoisoned()
             .current(revision)
             || active(handle)
         {

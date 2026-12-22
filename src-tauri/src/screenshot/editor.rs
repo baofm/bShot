@@ -37,8 +37,7 @@ pub struct EditorInfo {
 fn current(app: &AppHandle, webview: &Webview) -> Result<Session> {
     app.state::<ScreenshotState>()
         .sessions
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .get(webview.label())
         .cloned()
         .ok_or("截图编辑会话已失效".into())
@@ -47,8 +46,7 @@ fn current(app: &AppHandle, webview: &Webview) -> Result<Session> {
 pub fn attach_pin(app: &AppHandle, label: &str, original: Arc<CapturedImage>, document: Document) {
     app.state::<ScreenshotState>()
         .sessions
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .insert(
             label.into(),
             Session {
@@ -63,8 +61,7 @@ pub fn attach_pin(app: &AppHandle, label: &str, original: Arc<CapturedImage>, do
 pub fn detach_pin(app: &AppHandle, label: &str) {
     app.state::<ScreenshotState>()
         .sessions
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .remove(label);
 }
 
@@ -89,8 +86,7 @@ pub fn open(app: &AppHandle, original: Arc<CapturedImage>, document: Document) -
     let label = format!("screenshot-editor-{id}");
     app.state::<ScreenshotState>()
         .sessions
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .insert(
             label.clone(),
             Session {
@@ -115,8 +111,7 @@ pub fn open(app: &AppHandle, original: Arc<CapturedImage>, document: Document) -
     if let Err(error) = result {
         app.state::<ScreenshotState>()
             .sessions
-            .lock()
-            .unwrap()
+            .lock_unpoisoned()
             .remove(&label);
         return Err(crate::error::Error::io(error));
     }
@@ -249,16 +244,14 @@ impl Drop for OutputGuard {
                 .app
                 .state::<ScreenshotState>()
                 .inline_output
-                .lock()
-                .unwrap() = false;
+                .lock_unpoisoned() = false;
             return;
         }
         if let Some(session) = self
             .app
             .state::<ScreenshotState>()
             .sessions
-            .lock()
-            .unwrap()
+            .lock_unpoisoned()
             .get_mut(&self.label)
         {
             session.exporting = false;
@@ -469,8 +462,7 @@ pub async fn output_screenshot(
     if let Some(current) = app
         .state::<ScreenshotState>()
         .sessions
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .get_mut(webview.label())
     {
         current.document = output.document.clone();
@@ -585,8 +577,7 @@ pub async fn save_history(
         let settings = app
             .state::<AppState>()
             .settings
-            .lock()
-            .unwrap()
+            .lock_unpoisoned()
             .screenshot
             .clone();
         history::save(
@@ -611,8 +602,7 @@ pub async fn screenshot_history(app: AppHandle, webview: Webview, query: Option<
         let settings = app
             .state::<AppState>()
             .settings
-            .lock()
-            .unwrap()
+            .lock_unpoisoned()
             .screenshot
             .clone();
         let root = app.state::<AppState>().data_dir.join("screenshots");
@@ -776,8 +766,7 @@ pub fn restore_pin(app: &AppHandle) -> Result<()> {
     let image = app
         .state::<ScreenshotState>()
         .recent
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .clone()
         .ok_or("本次运行尚无可恢复的贴图，可从截图历史重新打开")?;
     crate::image_preview::open(app, image)
@@ -795,8 +784,7 @@ pub fn on_window_event(window: &Window, event: &tauri::WindowEvent) -> bool {
             .app_handle()
             .state::<ScreenshotState>()
             .sessions
-            .lock()
-            .unwrap()
+            .lock_unpoisoned()
             .remove(window.label());
     }
     true

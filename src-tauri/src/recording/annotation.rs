@@ -38,8 +38,7 @@ fn overlay_session(app: &AppHandle, webview: &Webview) -> Result<Arc<Session>> {
     }
     app.state::<super::Recording>()
         .session
-        .lock()
-        .unwrap()
+        .lock_unpoisoned()
         .clone()
         .ok_or("录屏会话已结束".into())
 }

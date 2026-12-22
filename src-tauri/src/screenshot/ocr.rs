@@ -45,8 +45,7 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) -> bo
         window
             .state::<OcrImages>()
             .0
-            .lock()
-            .unwrap()
+            .lock_unpoisoned()
             .remove(window.label());
     }
     true
@@ -117,8 +116,7 @@ pub async fn recognize_screenshot(app: AppHandle, webview: Webview) -> Result<St
         recognize_image(|| {
             app.state::<OcrImages>()
                 .0
-                .lock()
-                .unwrap()
+                .lock_unpoisoned()
                 .get(&label)
                 .cloned()
                 .ok_or("识别窗口已关闭".into())

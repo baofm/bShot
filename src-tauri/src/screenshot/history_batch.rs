@@ -63,8 +63,7 @@ pub async fn screenshot_history_batch(
         let settings = app
             .state::<AppState>()
             .settings
-            .lock()
-            .unwrap()
+            .lock_unpoisoned()
             .save
             .clone();
         let mut dialog = rfd::AsyncFileDialog::new()
