@@ -1,9 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { resize, nudge, contain, displayAt } from '../src/screenshot/geometry.ts'
+import { resize, nudge, contain, displayAt, editorZoom } from '../src/screenshot/geometry.ts'
 import { intersects, scrollToolbar, scrollPreview, scrollPopup } from '../src/screenshot/scroll-layout.ts'
 
 const screen = { x: 2560, y: 1440 }
+test('editor zoom stays usable during hidden and narrow window layout', () => {
+  for (const width of [0, 64, 65]) assert.equal(editorZoom((width - 64) / 1920), .05)
+  assert.equal(editorZoom(NaN), 1)
+  assert.equal(editorZoom(6), 5)
+  assert.equal(editorZoom(.75), .75)
+})
 test('桌面自动选区只使用光标所在屏幕，兼容负坐标、纵向排列和屏间空隙', () => {
   const displays = [[-1920, 0, 1920, 1080], [0, 0, 2560, 1440], [0, -1200, 1920, 1200]]
   const origin = [-1920, -1200]

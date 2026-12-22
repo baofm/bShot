@@ -7,6 +7,7 @@ import AnnotationEditor from './screenshot/AnnotationEditor.vue'
 import AnnotationToolbar from './screenshot/AnnotationToolbar.vue'
 import type { PictureDocument } from './screenshot/canvas'
 import type { ToolbarCommand } from './screenshot/toolbar'
+import { editorZoom } from './screenshot/geometry'
 interface EditorInfo { id: string; width: number; height: number; document: PictureDocument }
 const info = ref<EditorInfo>(), image = shallowRef<HTMLImageElement>(), area = ref<HTMLElement>(), editor = ref<InstanceType<typeof AnnotationEditor>>()
 const zoom = ref(1), busy = ref(false), notice = ref(''), failure = ref(false)
@@ -21,8 +22,9 @@ async function setZoom(value: number, anchor?: { x: number; y: number }) {
   const bounds = workspace.getBoundingClientRect(), before = surface.getBoundingClientRect()
   const point = anchor ?? { x: bounds.left + workspace.clientWidth / 2, y: bounds.top + workspace.clientHeight / 2 }
   const x = (point.x - before.left) / zoom.value, y = (point.y - before.top) / zoom.value
-  zoom.value = Math.max(.05, Math.min(5, value))
+  zoom.value = editorZoom(value)
   await nextTick()
+  if (disposed || workspace !== area.value) return
   const after = surface.getBoundingClientRect()
   workspace.scrollLeft += after.left + x * zoom.value - point.x
   workspace.scrollTop += after.top + y * zoom.value - point.y
@@ -63,13 +65,18 @@ async function output(action: string) {
     if (!result.cancelled) { notice.value = result.warning || `${action === 'copy' ? '已复制图片' : action === 'pin' ? '已贴到桌面' : '图片已保存'}${result.historySaved ? '，已保存可编辑历史' : ''}`; failure.value = !!result.warning; dirty = false }
   } catch (error) { notice.value = String(error); failure.value = true } finally { busy.value = false }
 }
+function togglePan() {
+  if (busy.value || dragging.value) return
+  editor.value?.finishText()
+  panMode.value = !panMode.value
+}
 function key(event: KeyboardEvent) {
   if (editor.value?.modalOpen) { editor.value.key(event); return }
   if (event.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement || (event.target instanceof HTMLElement && event.target.isContentEditable)) return
   if (shortcutMatches('capture.cancel', event) && toolbar.value?.escape()) { event.preventDefault(); return }
   if (shortcutMatches('annotation.pan', event)) {
     event.preventDefault()
-    if (!event.repeat && !busy.value && !dragging.value) { editor.value?.finishText(); panMode.value = !panMode.value }
+    if (!event.repeat) togglePan()
     return
   }
   if (editor.value?.key(event)) return
@@ -83,7 +90,10 @@ onMounted(async () => {
     if (disposed) return
     info.value = metadata; url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
     const source = new Image(); source.src = url; await source.decode(); if (disposed) return
-    image.value = source; await nextTick(); zoom.value=Math.min(1,(area.value!.clientWidth-64)/metadata.width)
+    image.value = source
+    await nextTick()
+    if (disposed || !area.value) return
+    zoom.value = editorZoom(Math.min(1, (area.value.clientWidth - 64) / Math.max(1, metadata.width)))
   } catch (error) { notice.value = String(error); failure.value = true }
 })
 onBeforeUnmount(() => { disposed = true; if (url) URL.revokeObjectURL(url); removeEventListener('keydown', key); removeEventListener('beforeunload', beforeUnload) })
@@ -91,7 +101,7 @@ onBeforeUnmount(() => { disposed = true; if (url) URL.revokeObjectURL(url); remo
 
 <template>
   <main class="shot-editor">
-    <header class="editor-heading"><span>图片标注</span><small>{{ [shortcutHint('切换编辑 / 拖动','annotation.pan'), '滚轮缩放'].filter(Boolean).join(' · ') }}</small><button :aria-pressed="panMode" :disabled="busy" @click="panMode=!panMode">{{ panMode ? '拖动模式' : '编辑模式' }}</button><button @click="fit">适合窗口</button><button @click="setZoom(1)">原始大小</button><label>缩放 <input :value="zoom" type="range" min="0.05" max="5" step="0.05" aria-label="画布缩放" @input="setZoom(Number(($event.target as HTMLInputElement).value))" /></label><span>{{ Math.round(zoom * 100) }}%</span></header>
+    <header class="editor-heading"><span>图片标注</span><small>{{ [shortcutHint('切换编辑 / 拖动','annotation.pan'), '滚轮缩放'].filter(Boolean).join(' · ') }}</small><button :aria-pressed="panMode" :disabled="busy" @click="togglePan">{{ panMode ? '拖动模式' : '编辑模式' }}</button><button @click="fit">适合窗口</button><button @click="setZoom(1)">原始大小</button><label>缩放 <input :value="zoom" type="range" min="0.05" max="5" step="0.05" aria-label="画布缩放" @input="setZoom(Number(($event.target as HTMLInputElement).value))" /></label><span>{{ Math.round(zoom * 100) }}%</span></header>
     <div class="editor-tools"><AnnotationToolbar v-if="editor" ref="toolbar" :state="editor.toolbarState" @command="command" /></div>
     <div ref="area" class="shot-workspace" :class="{panning:panMode,dragging}" :data-pan="panMode" @wheel="wheel" @pointerdown.capture="panStart" @pointermove.capture="panMove" @pointerup.capture="panEnd" @pointercancel.capture="panEnd" @lostpointercapture="panEnd" @dblclick.capture="panMode && $event.stopPropagation()" @contextmenu.prevent="editor?.escape()"><AnnotationEditor v-if="info && image" ref="editor" :image="image" :crop="crop" :scale="zoom" :initial="info.document" :busy="busy" external-toolbar @changed="dirty = true" @output="output" @cancel="getCurrentWindow().close()" /><p v-else>正在读取图片…</p></div>
     <footer><span>{{ info ? `${info.width} × ${info.height} px` : '' }}</span><div class="shot-message" :class="{ failure }" role="status">{{ notice || (panMode ? ['拖动查看长图', shortcutHint('返回编辑','annotation.pan'), '滚轮缩放'] : ['点击工具开始标注', shortcutHint('复制','capture.finish'), shortcutHint('保存','capture.save'), shortcutHint('贴图','capture.pin')]).filter(Boolean).join(' · ') }}</div></footer>

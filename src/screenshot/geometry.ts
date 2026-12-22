@@ -1,5 +1,8 @@
 export interface Rect { x: number; y: number; width: number; height: number }
 export interface Point { x: number; y: number }
+export function editorZoom(value: number) {
+  return Number.isFinite(value) ? Math.max(.05, Math.min(5, value)) : 1
+}
 // Capture coordinates are physical pixels relative to the virtual desktop.
 // Keep monitor hit testing in this space, including negative screen origins.
 export function displayAt(point: Point, origin: [number, number], displays: [number, number, number, number][]): Rect | undefined {
