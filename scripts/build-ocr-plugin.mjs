@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process'
-import { mkdir, readFile, writeFile, copyFile, access, open, cp, readdir } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, copyFile, access, open } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { writeBrotliResource } from './lib/compressed-resource.mjs'
 import { prepareMacosOcr } from './prepare-macos.mjs'
 import { prepareWindowsOcr } from './prepare-ocr.mjs'
 import { buildTarget } from './lib/build-target.mjs'
+import { copyModels, preparePluginStage } from './lib/plugin-stage.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const artifacts = join(root, 'artifacts/ocr-plugin')
@@ -16,8 +17,7 @@ if (!['win32', 'darwin'].includes(process.platform)) throw Error('目前提供 W
 const arch = target?.split('-')[0] ?? (process.arch === 'arm64' ? 'aarch64' : 'x86_64')
 const platform = `${os}-${arch}`
 // Build the worker independently, then embed its package in the host.
-const output = join(artifacts, `paddle-ocr-${platform}`)
-await mkdir(output, { recursive: true })
+await mkdir(artifacts, { recursive: true })
 const env = { ...process.env }
 if (env.CARGO_TARGET_DIR) env.CARGO_TARGET_DIR = resolve(root, env.CARGO_TARGET_DIR)
 if (process.platform === 'darwin') Object.assign(env, await prepareMacosOcr(target))
@@ -41,8 +41,9 @@ try {
 const targetRoot = process.env.CARGO_TARGET_DIR ? resolve(root, process.env.CARGO_TARGET_DIR) : join(root, 'target')
 const compiled = join(targetRoot, ...(target ? [target] : []), 'ocr-release')
 const executable = os === 'windows' ? 'bshot-ocr-paddle.exe' : 'bshot-ocr-paddle'
+const output = await preparePluginStage(artifacts, 'paddle-ocr', platform)
 await copyFile(join(compiled, executable), join(output, executable))
-await cp(join(root, 'plugins/paddle-ocr/models'), join(output, 'models'), { recursive: true })
+const models = await copyModels(join(root, 'plugins/paddle-ocr/models'), output)
 await copyFile(join(root, 'vendor/ocr-rs/LICENSE'), join(output, 'ocr-rs-LICENSE.txt'))
 await copyFile(join(root, 'plugins/paddle-ocr/settings.html'), join(output, 'settings.html'))
 // macOS copies preserve execute permission. Sign the separate executable locally.
@@ -51,7 +52,6 @@ if (os === 'macos') {
   const code = await new Promise((ok, fail) => { child.once('error', fail); child.once('exit', ok) })
   if (code !== 0) throw Error('OCR 插件本地签名失败')
 }
-const models = (await readdir(join(output, 'models'))).sort().map(name => `models/${name}`)
 const manifest = { protocolVersion: 1, id: 'paddle-ocr', name: 'PaddleOCR · PP-OCRv5', version: '0.4.0', platform, executable, files: [executable, 'ocr-rs-LICENSE.txt', 'settings.html', ...models], capabilities: ['text', 'characters'], offline: true, settings: { page: 'settings.html' } }
 await writeFile(join(output, 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n')
 // Embed the independent worker and its resources in the host executable.

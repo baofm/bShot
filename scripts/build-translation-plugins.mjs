@@ -4,6 +4,7 @@ import { resolve, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { writeBrotliResource } from './lib/compressed-resource.mjs'
 import { buildTarget } from './lib/build-target.mjs'
+import { preparePluginStage } from './lib/plugin-stage.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const artifacts = join(root, 'artifacts/translation-plugins')
@@ -31,8 +32,7 @@ try {
   await mkdir(embedded, { recursive: true })
   const bundled = []
   for (const [id, name] of [['online-translation', '在线翻译']]) {
-    const output = join(artifacts, `${id}-${platform}`)
-    await mkdir(output, { recursive: true })
+    const output = await preparePluginStage(artifacts, id, platform)
     await copyFile(compiled, join(output, executable))
     if (os === 'macos') await run('/usr/bin/codesign', ['--force', '--sign', '-', join(output, executable)])
     for (const page of ['settings.html', 'translation.html']) await copyFile(join(root, 'plugins/translation', page), join(output, page))
