@@ -26,6 +26,9 @@ unsafe extern "C" {
 }
 
 unsafe fn owned_string(value: *mut c_char) -> String {
+    if value.is_null() {
+        return String::new();
+    }
     let result = unsafe { CStr::from_ptr(value) }.to_string_lossy().into_owned();
     unsafe { bshot_free(value.cast()) };
     result

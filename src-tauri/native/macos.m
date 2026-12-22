@@ -249,7 +249,9 @@ bool bshot_review_drag(double x, double y, double right, double bottom) {
         }];
     });
     double scale = desktop_scale();
-    CGEventRef current = CGEventCreate(NULL); CGPoint previous = CGEventGetLocation(current); CFRelease(current);
+    CGEventRef current = CGEventCreate(NULL);
+    CGPoint previous = current ? CGEventGetLocation(current) : CGPointZero;
+    if (current) CFRelease(current);
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
     if (!source) return false;
     CGEventSourceSetLocalEventsSuppressionInterval(source, 0);
@@ -257,6 +259,7 @@ bool bshot_review_drag(double x, double y, double right, double bottom) {
     CGEventType types[] = {kCGEventMouseMoved,kCGEventLeftMouseDown,kCGEventLeftMouseDragged,kCGEventLeftMouseUp,kCGEventMouseMoved};
     for (int i=0;i<5;i++) {
         CGEventRef event = CGEventCreateMouseEvent(source,types[i],points[i],kCGMouseButtonLeft);
+        if (!event) continue;
         CGEventSetFlags(event, 0);
         CGEventSetIntegerValueField(event, kCGMouseEventClickState, 1);
         CGEventPost(kCGHIDEventTap,event); CFRelease(event); usleep(150000);

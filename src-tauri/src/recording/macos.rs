@@ -13,6 +13,9 @@ unsafe extern "C" {
     fn bshot_host_time() -> f64;
 }
 unsafe fn string(pointer: *mut c_char) -> String {
+    if pointer.is_null() {
+        return String::new();
+    }
     let text = unsafe { CStr::from_ptr(pointer) }.to_string_lossy().into_owned();
     unsafe { bshot_free(pointer.cast()) };
     text
