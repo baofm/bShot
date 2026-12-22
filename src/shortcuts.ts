@@ -19,14 +19,20 @@ const globalShortcutCatalog = [
 export const globalShortcuts = globalShortcutCatalog.map(item => ({ ...item, default: platformBinding(item.key, item.default) }))
 export type ShortcutKey = typeof globalShortcuts[number]['key']
 
+const physicalCodes = new Set([
+  'Space', 'Equal', 'Minus', 'BracketLeft', 'BracketRight', 'Backslash', 'Semicolon', 'Quote',
+  'Backquote', 'Comma', 'Period', 'Slash', 'Pause', 'PrintScreen', 'Insert', 'Delete', 'Home',
+  'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter',
+  'Backspace', 'Escape',
+])
 export function shortcutFromEvent(event: KeyboardEvent): string | undefined {
-  if (event.isComposing || event.repeat || ['Control', 'Alt', 'Shift', 'Meta', 'Unidentified', 'Process', 'Dead'].includes(event.key)) return
-  if (!event.ctrlKey && !event.altKey && !event.metaKey && !/^F([1-9]|1\d|2[0-4])$/.test(event.key) && event.code !== 'PrintScreen') {
+  if (event.isComposing || event.repeat || ['Control', 'Alt', 'Shift', 'Meta', 'OS', 'Unidentified', 'Process', 'Dead'].includes(event.key) || /^(Control|Alt|Shift|Meta|OS)/.test(event.code)) return
+  if (!event.ctrlKey && !event.altKey && !event.metaKey && !/^F([1-9]|1\d|2[0-4])$/.test(event.code || event.key) && event.code !== 'PrintScreen') {
     throw Error(isMac ? '请搭配 Control、Option 或 Command 键，或使用功能键。' : '请搭配 Ctrl、Alt 或 Win 键，或使用 F1–F24、Print Screen。')
   }
-  const codes: Record<string, string> = { Space: 'Space', Equal: 'Equal', Minus: 'Minus', BracketLeft: 'BracketLeft', BracketRight: 'BracketRight', Backslash: 'Backslash', Semicolon: 'Semicolon', Quote: 'Quote', Backquote: 'Backquote', Comma: 'Comma', Period: 'Period', Slash: 'Slash' }
-  const code = /^(Key|Digit)/.test(event.code) ? event.code.replace(/^(Key|Digit)/, '')
-    : codes[event.code] ?? (/^Numpad/.test(event.code) ? event.code : event.key)
+  const code = /^(Key[A-Z]|Digit\d)$/.test(event.code) ? event.code.replace(/^(Key|Digit)/, '')
+    : (physicalCodes.has(event.code) || /^F([1-9]|1\d|2[0-4])$/.test(event.code) || /^Numpad/.test(event.code)) ? event.code
+    : (event.key.length === 1 ? event.key.toUpperCase() : event.key)
   return [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Super', code].filter(Boolean).join('+')
 }
 export function shortcutParts(value: string): string[] {

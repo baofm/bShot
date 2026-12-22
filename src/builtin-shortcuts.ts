@@ -11,14 +11,21 @@ export function bindings(id: string, overrides: BuiltinOverrides): string[] {
   return overrides[id] ?? (action?.inherit && overrides[action.inherit] !== undefined ? overrides[action.inherit]! : action?.keys ?? [])
 }
 
+const modifierOrder = ['Ctrl', 'Alt', 'Shift', 'Super'] as const
 export function normalizeBinding(value: string, mixed = true): string {
-  return value.split('+').map(key => {
-    if (key === 'Control') return 'Ctrl'
-    if (key === 'Meta') return 'Super'
-    if (!mixed) return key
-    if (/^Numpad\d$/.test(key)) return key.slice(-1)
-    return ({ NumpadEnter:'Enter', NumpadAdd:'Equal', NumpadSubtract:'Minus', NumpadDecimal:'Period', NumpadDivide:'Slash' } as Record<string,string>)[key] ?? key
-  }).join('+')
+  if (!value) return ''
+  const modifiers = new Set<string>(), keys: string[] = []
+  for (const raw of value.split('+')) {
+    let key = raw
+    if (key === 'Control') key = 'Ctrl'
+    else if (key === 'Meta' || key === 'OS') key = 'Super'
+    else if (mixed && /^Numpad\d$/.test(key)) key = key.slice(-1)
+    else if (mixed) key = ({ NumpadEnter:'Enter', NumpadAdd:'Equal', NumpadSubtract:'Minus', NumpadDecimal:'Period', NumpadDivide:'Slash' } as Record<string,string>)[key] ?? key
+    if (key.length === 1 && key >= 'a' && key <= 'z') key = key.toUpperCase()
+    if ((modifierOrder as readonly string[]).includes(key)) modifiers.add(key)
+    else keys.push(key)
+  }
+  return [...modifierOrder.filter(mod => modifiers.has(mod)), ...keys].join('+')
 }
 export const modifierOnly = (value: string) => /^(Ctrl|Alt|Shift|Super)(\+(Ctrl|Alt|Shift|Super))*$/.test(value)
 type Modifiers = Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>
@@ -26,7 +33,7 @@ export const modifierKeys = (event: Modifiers) => [event.ctrlKey && 'Ctrl', even
 const aliases: Record<string, string> = { ' ': 'Space', Esc: 'Escape', Control: 'Ctrl', Meta: 'Super', OS: 'Super', '+': 'Equal' }
 export function eventKey(event: Pick<KeyboardEvent, 'key' | 'code'>): string {
   if (/^(Key[A-Z]|Digit\d)$/.test(event.code)) return event.code.replace(/^(Key|Digit)/, '')
-  return event.code && !/^(Control|Alt|Shift|Meta)/.test(event.code) ? event.code : aliases[event.key] ?? (event.key.length === 1 ? event.key.toUpperCase() : event.key)
+  return event.code && !/^(Control|Alt|Shift|Meta|OS)/.test(event.code) ? event.code : aliases[event.key] ?? (event.key.length === 1 ? event.key.toUpperCase() : event.key)
 }
 export function localShortcutFromEvent(event: KeyboardEvent): string | undefined {
   if (event.isComposing || event.repeat || ['Unidentified','Process','Dead'].includes(event.key)) return

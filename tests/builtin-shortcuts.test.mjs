@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { builtinActions, bindings, conflict, localShortcutFromEvent, matchesBinding, transferBinding, modifierOnly } from '../src/builtin-shortcuts.ts'
+import { builtinActions, bindings, conflict, eventKey, localShortcutFromEvent, matchesBinding, normalizeBinding, transferBinding, modifierOnly } from '../src/builtin-shortcuts.ts'
 
 const event = (key, code = '', modifiers = {}) => ({ key, code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...modifiers })
 test('legacy defaults, disabled actions and independent window contexts', () => {
@@ -39,6 +39,10 @@ test('runtime exact matching prevents old keys, extra modifiers and keypad ambig
   assert.equal(matchesBinding('Enter', event('Enter', 'NumpadEnter')), true)
   assert.equal(matchesBinding('Numpad1', event('1', 'Digit1')), true)
   assert.equal(matchesBinding('Equal', event('+', 'NumpadAdd')), true)
+  assert.equal(normalizeBinding('Shift+Ctrl+z'), 'Ctrl+Shift+Z')
+  assert.equal(matchesBinding('Shift+Ctrl+z', event('z', 'KeyZ', { ctrlKey: true, shiftKey: true })), true)
+  assert.equal(eventKey(event('OS', 'OSLeft')), 'Super')
+  assert.equal(localShortcutFromEvent(event('OS', 'OSLeft', { metaKey: true })), undefined)
 })
 test('shared actions follow overrides, individual overrides can disable inheritance', () => {
   const overrides = { 'capture.copy':['F6'] }

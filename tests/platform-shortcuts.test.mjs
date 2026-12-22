@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { isCopyShortcut, platformBinding } from '../src/platform.ts'
 import { matchesBinding } from '../src/builtin-shortcuts.ts'
+import { shortcutFromEvent } from '../src/shortcuts.ts'
 
 test('macOS defaults distinguish redo from destructive clearing and use Command', () => {
   const redo = platformBinding('annotation.redo', 'Ctrl+Y', true)
@@ -27,4 +28,9 @@ test('selected text uses Ctrl+C on Windows and Command+C on macOS', () => {
     assert.equal(isCopyShortcut({ ...primary, ctrlKey:true, metaKey:true }, mac), false)
     assert.equal(isCopyShortcut({ ...primary, key:'x', code:'KeyX' }, mac), false)
   }
+})
+
+test('global shortcut recording uses physical codes for Ctrl+Pause and ignores OS modifier keys', () => {
+  assert.equal(shortcutFromEvent({ key: 'Cancel', code: 'Pause', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false, isComposing: false, repeat: false }), 'Ctrl+Pause')
+  assert.equal(shortcutFromEvent({ key: 'OS', code: 'OSLeft', ctrlKey: false, altKey: false, shiftKey: false, metaKey: true, isComposing: false, repeat: false }), undefined)
 })
