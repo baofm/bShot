@@ -1,37 +1,26 @@
 //! WIC performs JPEG compression in the native codec, including debug builds.
 //! A single factory is reused on the capture thread; frames remain ordinary JPEGs.
+use crate::platform::windows::ComApartment;
 use std::path::Path;
 use windows::{
     Win32::{
         Foundation::{GENERIC_READ, GENERIC_WRITE},
         Graphics::Imaging::*,
         System::{
-            Com::{
-                CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-                CoUninitialize, StructuredStorage::PROPBAG2,
-            },
+            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, StructuredStorage::PROPBAG2},
             Variant::VARIANT,
         },
     },
     core::{HSTRING, PWSTR},
 };
-struct Apartment;
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        unsafe { CoUninitialize() }
-    }
-}
 pub(super) struct Encoder {
     factory: IWICImagingFactory,
-    _apartment: Apartment,
+    _apartment: ComApartment,
 }
 impl Encoder {
     pub fn new() -> crate::error::Result<Self> {
         unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED)
-                .ok()
-                .map_err(crate::error::Error::io)?;
-            let apartment = Apartment;
+            let apartment = ComApartment::enter().map_err(crate::error::Error::io)?;
             let factory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
                 .map_err(crate::error::Error::io)?;
             Ok(Self {

@@ -1,5 +1,7 @@
 #[cfg(target_os = "macos")]
 pub mod macos;
+#[cfg(windows)]
+pub mod windows;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

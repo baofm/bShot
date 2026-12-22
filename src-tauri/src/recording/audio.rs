@@ -132,22 +132,19 @@ mod native {
         },
         time::{Duration, Instant},
     };
+    use crate::platform::windows::ComApartment;
     use windows::core::Interface;
     use windows::Win32::{
         Media::Audio::*,
         System::{
-            Com::{
-                CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
-                COINIT_MULTITHREADED, STGM_READ,
-            },
+            Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ},
             Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
         },
     };
 
     pub(super) fn devices() -> windows::core::Result<Vec<InputDevice>> {
+        let _apartment = ComApartment::enter()?;
         unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
-            let _apartment = Apartment;
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let collection = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
@@ -183,18 +180,10 @@ mod native {
         }
     }
 
-    struct Apartment;
-    impl Drop for Apartment {
-        fn drop(&mut self) {
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
     struct Loopback {
         capture: IAudioCaptureClient,
         client: IAudioClient,
-        _apartment: Apartment,
+        _apartment: ComApartment,
         reference: Instant,
         qpc: u64,
     }
@@ -205,9 +194,8 @@ mod native {
     }
     impl Loopback {
         fn new(microphone: Option<&str>) -> windows::core::Result<Self> {
+            let apartment = ComApartment::enter()?;
             unsafe {
-                CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
-                let apartment = Apartment;
                 let enumerator: IMMDeviceEnumerator =
                     CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
                 let endpoint = match microphone {

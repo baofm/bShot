@@ -111,25 +111,15 @@ pub fn contains(r: [i32; 4], x: i32, y: i32) -> bool {
 pub fn controls(target: &Target, x: i32, y: i32) -> Vec<[i32; 4]> {
     use windows::Win32::{
         Foundation::HWND,
-        System::Com::{
-            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-            CoUninitialize,
-        },
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
         UI::Accessibility::{CUIAutomation8, IUIAutomation2},
     };
     // UIA stays off the window thread. Bound both provider timeouts and traversal.
-    struct Apartment;
-    impl Drop for Apartment {
-        fn drop(&mut self) {
-            unsafe { CoUninitialize() }
-        }
-    }
     let mut result = vec![target.rectangle];
+    let Ok(_apartment) = crate::platform::windows::ComApartment::enter() else {
+        return result;
+    };
     unsafe {
-        if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
-            return result;
-        }
-        let _apartment = Apartment;
         let Ok(automation) =
             CoCreateInstance::<_, IUIAutomation2>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
         else {
