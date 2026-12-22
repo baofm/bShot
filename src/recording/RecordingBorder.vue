@@ -50,7 +50,10 @@ function key(event:KeyboardEvent){
   editor.value?.key(event)
   if(editor.value?.tool)interactive.value=true
 }
-function resized(){scale.value=base.value ? (innerWidth-4/devicePixelRatio)/base.value.width : 1/devicePixelRatio}
+function resized(){
+  const width=innerWidth-4/devicePixelRatio
+  scale.value=base.value && base.value.width>0 && width>0 ? width/base.value.width : 1/devicePixelRatio
+}
 onMounted(async()=>{
   unlisten.push(await listen<ToolbarCommand>('recording-annotation-command',event=>command(event.payload)))
   unlisten.push(await listen<number>('recording-annotation-reset',async event=>{generation.value=event.payload;interactive.value=false;await nextTick();void publish()}))

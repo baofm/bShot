@@ -17,7 +17,7 @@ export async function setupView(name, { invoke, listen, globals = {} }) {
     const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
     const exports = {}
     const require = id => id.endsWith('/api/invoke') ? { invoke } : modules[id] ?? {}
-    runInNewContext(outputText, { exports, require, clearTimeout, clearInterval, setTimeout, ...globals })
+    runInNewContext(outputText, { exports, require, clearTimeout, clearInterval, setTimeout, window: { removeEventListener() {} }, ...globals })
     return exports
   }
   const listeners = load(await read('composables/useTauriListeners.ts'))

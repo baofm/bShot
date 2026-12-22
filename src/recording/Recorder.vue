@@ -36,7 +36,14 @@ const format=ref('mp4'),quality=ref(80),position=ref(0),playing=ref(false),loadi
 const muted=ref(false)
 const playback=computed(()=>state.value&&['playback','exporting'].includes(state.value.phase))
 watch([confirm,playback],()=>{lastHeight=0;void nextTick(layout)})
-const duration=computed(()=>state.value?.duration??0)
+const duration=computed(()=>Math.max(0,state.value?.duration??0))
+const trimBounds=computed(()=>({
+  startMax:Math.max(0, edit.end-.01),
+  endMin:Math.min(duration.value, edit.start+.01),
+}))
+const trimStyle=computed(()=>duration.value>0
+  ? {left:`${edit.start/duration.value*100}%`,width:`${(edit.end-edit.start)/duration.value*100}%`}
+  : {left:'0%',width:'0%'})
 const kept=computed(()=>Math.max(0,(edit.end-edit.start)/edit.speed))
 const phase=computed(()=>({ready:'准备录制',countdown:'即将开始',recording:'正在录制',paused:'已暂停',stopping:'正在整理画面',playback:'回放与剪辑',exporting:'正在导出'}[state.value?.phase??'']??'正在准备'))
 let timer:ReturnType<typeof setInterval>,unlisten:UnlistenFn|undefined,disposed=false,statusPending=false
@@ -44,7 +51,7 @@ function time(value:number) {const ms=Math.round(value*1000);return `${Math.floo
 function accept(next:Status){
   const entering=next.phase==='playback'&&state.value?.phase!=='playback'&&state.value?.phase!=='exporting'
   state.value=next
-  if(entering&&next.duration>0){edit.start=0;edit.end=next.duration;position.value=0}
+  if(entering){edit.start=0;edit.end=duration.value;position.value=0;playing.value=false}
   if(next.error)error.value=next.error
 }
 async function poll() {
@@ -62,10 +69,16 @@ async function action(name:string) {
 }
 watch(edit,()=>{position.value=Math.max(edit.start,Math.min(edit.end,position.value))})
 function seek(value:number){playing.value=false;position.value=value}
-function trim(which:'start'|'end',value:number){if(!Number.isFinite(value))return;playing.value=false;if(which==='start')edit.start=Math.max(0,Math.min(edit.end-.01,value));else edit.end=Math.min(duration.value,Math.max(edit.start+.01,value));position.value=edit.start}
-function play(){if(position.value>=edit.end-.01)position.value=edit.start;playing.value=!playing.value}
+function trim(which:'start'|'end',value:number){
+  if(!Number.isFinite(value))return
+  playing.value=false
+  if(which==='start')edit.start=Math.max(0,Math.min(trimBounds.value.startMax,value))
+  else edit.end=Math.min(duration.value,Math.max(trimBounds.value.endMin,value))
+  position.value=edit.start
+}
+function play(){if(edit.end<=edit.start)return;if(position.value>=edit.end-.01)position.value=edit.start;playing.value=!playing.value}
 async function save(){
-  if(exporting.value)return;playing.value=false;error.value='';notice.value='';exporting.value=true
+  if(exporting.value||edit.end<=edit.start)return;playing.value=false;error.value='';notice.value='';exporting.value=true
   try{const saved=await invoke<string|null>('recording_export',{edit:{...edit},format:format.value,quality:quality.value});if(saved)notice.value=`已保存：${saved}`}
   catch(cause){error.value=String(cause)}finally{exporting.value=false;await poll()}
 }
@@ -73,13 +86,14 @@ async function close(){if(state.value?.phase==='ready'){await action('close');re
 async function confirmed(){
   const choice=confirm.value;confirm.value=undefined;playing.value=false
   if(choice==='restart'){
+    error.value='';notice.value=''
     if(['recording','paused','countdown'].includes(state.value?.phase??'')){
       await action('stop')
-      while(state.value?.phase==='stopping'&&!disposed){await new Promise(resolve=>setTimeout(resolve,30));await poll()}
+      while(state.value?.phase==='stopping'&&!disposed&&!error.value){await new Promise(resolve=>setTimeout(resolve,30));await poll()}
     }
+    if(disposed||error.value)return
     if(state.value?.phase==='playback')await action('restart')
     else if(state.value?.phase==='ready')await draw({action:'clear'})
-    error.value='';notice.value=''
   }else await action('close')
 }
 function key(event:KeyboardEvent){
@@ -153,11 +167,11 @@ onBeforeUnmount(()=>{disposed=true;observer?.disconnect();mutations?.disconnect(
         </aside>
       </div>
       <section class="timeline"><div class="timeline-heading"><strong><Scissors :size="16"/>保留片段</strong><span>{{time(edit.start)}} — {{time(edit.end)}} <i/>导出 {{time(kept)}}</span><button :disabled="exporting" @click="edit.start=0;edit.end=duration;seek(0)">重置剪辑</button></div>
-        <div class="trim-track"><div class="trim-kept" :style="{left:`${edit.start/duration*100}%`,width:`${(edit.end-edit.start)/duration*100}%`}"/><input type="range" aria-label="剪辑起点" min="0" :max="duration" step="0.01" :value="edit.start" :disabled="exporting" @input="trim('start',Number(($event.target as HTMLInputElement).value))"/><input type="range" aria-label="剪辑终点" min="0" :max="duration" step="0.01" :value="edit.end" :disabled="exporting" @input="trim('end',Number(($event.target as HTMLInputElement).value))"/></div>
+        <div class="trim-track"><div class="trim-kept" :style="trimStyle"/><input type="range" aria-label="剪辑起点" min="0" :max="duration" step="0.01" :value="edit.start" :disabled="exporting" @input="trim('start',Number(($event.target as HTMLInputElement).value))"/><input type="range" aria-label="剪辑终点" min="0" :max="duration" step="0.01" :value="edit.end" :disabled="exporting" @input="trim('end',Number(($event.target as HTMLInputElement).value))"/></div>
         <input class="seek" type="range" aria-label="播放位置" :min="edit.start" :max="edit.end" step="0.01" :value="position" :disabled="exporting" @input="seek(Number(($event.target as HTMLInputElement).value))"/>
-        <div class="edit-values"><label>起点 <input type="number" min="0" :max="edit.end-.02" step=".01" :value="edit.start.toFixed(2)" :disabled="exporting" @change="trim('start',Number(($event.target as HTMLInputElement).value))"/>秒</label><label>终点 <input type="number" :min="edit.start+.02" :max="duration" step=".01" :value="edit.end.toFixed(2)" :disabled="exporting" @change="trim('end',Number(($event.target as HTMLInputElement).value))"/>秒</label><span>拖动蓝色两端，导出时仅保留选中的片段</span></div>
+        <div class="edit-values"><label>起点 <input type="number" min="0" :max="trimBounds.startMax.toFixed(2)" step=".01" :value="edit.start.toFixed(2)" :disabled="exporting" @change="trim('start',Number(($event.target as HTMLInputElement).value))"/>秒</label><label>终点 <input type="number" :min="trimBounds.endMin.toFixed(2)" :max="duration.toFixed(2)" step=".01" :value="edit.end.toFixed(2)" :disabled="exporting" @change="trim('end',Number(($event.target as HTMLInputElement).value))"/>秒</label><span>拖动蓝色两端，导出时仅保留选中的片段</span></div>
       </section>
-      <footer class="playback-controls"><button :disabled="exporting" :aria-label="playing?'暂停回放':'播放回放'" @click="play"><Pause v-if="playing" :size="20"/><Play v-else :size="20"/></button><button v-if="state?.audio" :aria-label="muted?'开启回放声音':'静音回放'" :title="muted?'开启回放声音':'静音回放'" @click="muted=!muted"><VolumeX v-if="muted" :size="18"/><Volume2 v-else :size="18"/></button><label>倍速 <select v-model.number="edit.speed" :disabled="exporting"><option v-for="speed in [.2,.5,.8,1,1.2,1.5,1.8,2]" :value="speed">{{speed}}×</option></select></label><button :class="{active:effects}" @click="effects=!effects"><MousePointer2 :size="17"/>效果</button><button :disabled="exporting" @click="confirm='restart'"><RotateCcw :size="17"/>重录</button><span class="spacer"/><select aria-label="导出格式" v-model="format" :disabled="exporting"><option value="mp4">MP4 视频</option><option value="gif">GIF 动图</option><option value="webp">WebP 动图</option></select><label>质量 <select v-model.number="quality" :disabled="exporting"><option :value="50">标准</option><option :value="80">高</option><option :value="100">最高</option></select></label><button class="primary" :disabled="exporting" @click="save"><Download :size="17"/>导出</button></footer>
+      <footer class="playback-controls"><button :disabled="exporting || edit.end <= edit.start" :aria-label="playing?'暂停回放':'播放回放'" @click="play"><Pause v-if="playing" :size="20"/><Play v-else :size="20"/></button><button v-if="state?.audio" :aria-label="muted?'开启回放声音':'静音回放'" :title="muted?'开启回放声音':'静音回放'" @click="muted=!muted"><VolumeX v-if="muted" :size="18"/><Volume2 v-else :size="18"/></button><label>倍速 <select v-model.number="edit.speed" :disabled="exporting"><option v-for="speed in [.2,.5,.8,1,1.2,1.5,1.8,2]" :value="speed">{{speed}}×</option></select></label><button :class="{active:effects}" @click="effects=!effects"><MousePointer2 :size="17"/>效果</button><button :disabled="exporting" @click="confirm='restart'"><RotateCcw :size="17"/>重录</button><span class="spacer"/><select aria-label="导出格式" v-model="format" :disabled="exporting"><option value="mp4">MP4 视频</option><option value="gif">GIF 动图</option><option value="webp">WebP 动图</option></select><label>质量 <select v-model.number="quality" :disabled="exporting"><option :value="50">标准</option><option :value="80">高</option><option :value="100">最高</option></select></label><button class="primary" :disabled="exporting || edit.end <= edit.start" @click="save"><Download :size="17"/>导出</button></footer>
       <div v-if="exporting" class="export-progress" role="status"><progress max="1" :value="state?.progress??0"/><span>{{Math.round((state?.progress??0)*100)}}%</span><button @click="action('cancel-export')">取消导出</button></div>
       <p class="notice" role="status" v-if="notice">{{notice}}</p>
       <p class="hint" v-if="state?.audio&&format!=='mp4'">GIF / WebP 动图不包含声音；需要保留电脑声音时请选择 MP4。</p>
