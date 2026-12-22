@@ -44,6 +44,7 @@ onBeforeUnmount(() => { disposed = true; stop?.() })
       <p>用于新打开的翻译窗口。窗口界面由所选插件提供；服务商与凭据在插件的“设置”中配置。选择后立即生效。</p>
       <p v-if="active && !active.error">{{ active.offline ? '此插件声明在本机离线翻译。' : '翻译时仅向所选插件发送文字，该插件需要联网。' }}</p>
       <p v-if="settings?.defaultEngine && (!active || active.error)" class="error" role="alert">当前插件不可用，请重新安装或选择其他插件。</p>
+      <p v-else-if="active && !active.ready" class="error" role="alert">当前插件配置不完整，请先打开插件设置填写必填项，或选择其他插件。</p>
     </section>
     <section class="translation-card">
       <div class="translation-heading"><h2>已安装插件</h2><button class="button" :disabled="busy" @click="run('install_translation_plugin')">安装插件…</button></div>

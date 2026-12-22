@@ -100,11 +100,12 @@ pub async fn settings_backup(
         "export" => {
             let preferences = preferences.ok_or("缺少本地偏好设置")?;
             preferences.validate()?;
-            let bytes = {
-                let state = app.state::<AppState>();
+            let handle = app.clone();
+            let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>> {
+                let state = handle.state::<AppState>();
                 let _guard = state.settings_mutation.lock_unpoisoned();
                 let mut settings = state.settings.lock_unpoisoned().clone();
-                settings.start_at_login = crate::startup::enabled(&app)?;
+                settings.start_at_login = crate::startup::enabled(&handle)?;
                 let backup = Backup {
                     format: "bShot.settings".into(),
                     version: 1,
@@ -114,8 +115,10 @@ pub async fn settings_backup(
                     preferences,
                     translation_engine: translation::plugins::default_engine(&state.data_dir)?,
                 };
-                serde_json::to_vec_pretty(&backup).map_err(crate::error::Error::io)?
-            };
+                serde_json::to_vec_pretty(&backup).map_err(crate::error::Error::io)
+            })
+            .await
+            .map_err(crate::error::Error::io)??;
             if bytes.len() as u64 > MAX_BYTES {
                 return Err("设置备份不能超过 1 MiB".into());
             }
@@ -132,8 +135,12 @@ pub async fn settings_backup(
             let Some(file) = file else {
                 return Ok(serde_json::json!({"cancelled":true}));
             };
-            crate::storage::atomic_write(file.path(), &bytes)?;
-            Ok(serde_json::json!({"path":file.path().to_string_lossy()}))
+            let path = file.path().to_path_buf();
+            let saved = path.to_string_lossy().into_owned();
+            tauri::async_runtime::spawn_blocking(move || crate::storage::atomic_write(&path, &bytes))
+                .await
+                .map_err(crate::error::Error::io)??;
+            Ok(serde_json::json!({"path":saved}))
         }
         "read" => {
             let file = rfd::AsyncFileDialog::new()
@@ -145,17 +152,22 @@ pub async fn settings_backup(
             let Some(file) = file else {
                 return Ok(serde_json::json!({"cancelled":true}));
             };
-            if std::fs::metadata(file.path())
-                .map_err(crate::error::Error::io)?
-                .len()
-                > MAX_BYTES
-            {
-                return Err("设置备份不能超过 1 MiB".into());
-            }
-            prepare(
-                &app,
-                decode(&std::fs::read(file.path()).map_err(crate::error::Error::io)?)?,
-            )
+            let path = file.path().to_path_buf();
+            tauri::async_runtime::spawn_blocking(move || {
+                if std::fs::metadata(&path)
+                    .map_err(crate::error::Error::io)?
+                    .len()
+                    > MAX_BYTES
+                {
+                    return Err("设置备份不能超过 1 MiB".into());
+                }
+                prepare(
+                    &app,
+                    decode(&std::fs::read(&path).map_err(crate::error::Error::io)?)?,
+                )
+            })
+            .await
+            .map_err(crate::error::Error::io)?
         }
         "apply" => {
             let mut backup = backup.ok_or("缺少待恢复设置")?;
@@ -166,11 +178,15 @@ pub async fn settings_backup(
             {
                 backup.settings.save.directory.clear();
             }
-            crate::commands::apply_settings(
-                &app,
-                backup.settings,
-                Some(backup.translation_engine),
-            )?;
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::commands::apply_settings(
+                    &app,
+                    backup.settings,
+                    Some(backup.translation_engine),
+                )
+            })
+            .await
+            .map_err(crate::error::Error::io)??;
             Ok(serde_json::json!({"completed":true}))
         }
         _ => Err("未知备份操作".into()),

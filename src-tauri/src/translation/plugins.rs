@@ -55,6 +55,9 @@ pub(super) fn selected() -> Result<(String, Manifest)> {
         .active
         .ok_or("尚未启用翻译插件，请在翻译设置中选择插件")?;
     let (_, manifest) = store.load(&id)?;
+    if !store.ready(&id, &manifest)? {
+        return Err("请先在插件设置中填写完整配置".into());
+    }
     Ok((id, manifest))
 }
 
@@ -295,16 +298,20 @@ pub async fn translate(
         return Err("翻译插件配置已改变，请重试".into());
     }
     let (directory, manifest, values) = {
-        let _mutation = MUTATION.lock().map_err(|_| "翻译插件管理器不可用")?;
-        let store = Store {
-            root: data_dir.join("translation"),
-        };
-        let (directory, manifest) = store.load(&id)?;
-        if !store.ready(&id, &manifest)? {
-            return Err("请先在插件设置中填写完整配置".into());
-        }
-        let values = store.request_settings(&id, &manifest)?;
-        (directory, manifest, values)
+        let root = data_dir.join("translation");
+        let plugin_id = id.clone();
+        tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+            let _mutation = MUTATION.lock().map_err(|_| "翻译插件管理器不可用")?;
+            let store = Store { root };
+            let (directory, manifest) = store.load(&plugin_id)?;
+            if !store.ready(&plugin_id, &manifest)? {
+                return Err("请先在插件设置中填写完整配置".into());
+            }
+            let values = store.request_settings(&plugin_id, &manifest)?;
+            Ok((directory, manifest, values))
+        })
+        .await
+        .map_err(crate::error::Error::io)??
     };
     let request = Request {
         protocol_version: PROTOCOL_VERSION,

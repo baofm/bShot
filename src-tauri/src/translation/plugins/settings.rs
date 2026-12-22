@@ -35,10 +35,13 @@ pub async fn open_translation_plugin_settings(
     if webview.label() != "main" && super::super::window_plugin(&app, webview.label())? != id {
         return Err("此窗口只能打开自己的插件设置".into());
     }
-    let manifest = {
+    let plugin_id = id.clone();
+    let manifest = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
         let _mutation = MUTATION.lock().map_err(|_| "翻译插件管理器不可用")?;
-        store()?.load(&id)?.1
-    };
+        Ok(store()?.load(&plugin_id)?.1)
+    })
+    .await
+    .map_err(crate::error::Error::io)??;
     if manifest.settings.is_none() {
         return Err("此插件未提供设置页，请安装包含设置页的新版插件".into());
     }

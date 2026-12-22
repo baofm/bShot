@@ -70,10 +70,13 @@ pub struct Page {
 #[tauri::command]
 pub async fn open_ocr_plugin_settings(app: AppHandle, webview: Webview, id: String) -> Result<()> {
     crate::commands::main_only(&webview)?;
-    let manifest = {
+    let plugin_id = id.clone();
+    let manifest = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
         let _mutation = MUTATION.lock().map_err(|_| "OCR 插件管理器不可用")?;
-        store()?.load(&id)?.1
-    };
+        Ok(store()?.load(&plugin_id)?.1)
+    })
+    .await
+    .map_err(crate::error::Error::io)??;
     if manifest.settings.is_none() {
         return Err("此插件未提供设置页，请安装包含设置页的新版插件".into());
     }
