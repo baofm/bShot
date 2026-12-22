@@ -44,7 +44,8 @@ export function loadWatermarkPreferences() {
 }
 export function saveWatermarkPreferences(patch: Partial<ReturnType<typeof loadWatermarkPreferences>>) {
   const value = { ...loadWatermarkPreferences(), ...patch }
-  localStorage.setItem(watermarkStorageKey, JSON.stringify(value))
+  try { localStorage.setItem(watermarkStorageKey, JSON.stringify(value)) }
+  catch { /* Saving preferences is optional. Keep the document and undo history usable. */ }
 }
 // Resolve on creation/edit, never while painting or reopening a saved image.
 export function resolveWatermark(content: string, date = new Date()): string {
