@@ -8,7 +8,10 @@ export const builtinGroups = catalog.groups
 export const builtinById = new Map(builtinActions.map(action => [action.id, action]))
 export function bindings(id: string, overrides: BuiltinOverrides): string[] {
   const action = builtinById.get(id)
-  return overrides[id] ?? (action?.inherit && overrides[action.inherit] !== undefined ? overrides[action.inherit]! : action?.keys ?? [])
+  return overrides[id] ?? (action ? restoredBindings(action, overrides) : [])
+}
+export function restoredBindings(action: BuiltinAction, overrides: BuiltinOverrides): string[] {
+  return (action.inherit ? overrides[action.inherit] : undefined) ?? action.keys
 }
 
 const modifierOrder = ['Ctrl', 'Alt', 'Shift', 'Super'] as const
@@ -51,10 +54,22 @@ export function bindingConflicts(id: string, value: string, overrides: BuiltinOv
   const action = builtinById.get(id)!
   return builtinActions.filter(other => other.id !== id && overlapping(action, other) && bindings(other.id, overrides).some(key => normalizeBinding(key, mixed) === normalizeBinding(value, mixed)))
 }
-export function transferBinding(id: string, value: string, overrides: BuiltinOverrides, mixed = true): BuiltinOverrides {
+export function planBuiltinChange(id: string, keys: string[] | undefined, overrides: BuiltinOverrides, mixed = true) {
+  const action = builtinById.get(id)!
   const next = { ...overrides }
-  for (const other of bindingConflicts(id, value, next, mixed)) next[other.id] = bindings(other.id, next).filter(key => normalizeBinding(key, mixed) !== normalizeBinding(value, mixed))
-  return next
+  if (!keys || (!action.inherit && keys[0] === action.keys[0])) delete next[id]
+  else next[id] = keys
+  const conflicts: { key: string; name: string }[] = []
+  for (const item of builtinActions) {
+    if (item.id !== id && !(item.inherit === id && next[item.id] === undefined)) continue
+    for (const key of bindings(item.id, next)) {
+      for (const other of bindingConflicts(item.id, key, next, mixed)) {
+        conflicts.push({ key, name: other.action })
+        next[other.id] = []
+      }
+    }
+  }
+  return { next, conflicts }
 }
 export function conflict(overrides: BuiltinOverrides, globals: { label: string; value: string }[] = [], previous?: BuiltinOverrides, mixed = true): string | undefined {
   for (let i = 0; i < builtinActions.length; i++) {

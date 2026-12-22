@@ -5,13 +5,13 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { Search, X, RotateCcw, Keyboard, Info, AlertCircle } from '@lucide/vue'
 import type { AppInfo, Settings } from '../types'
 import { globalShortcuts, shortcutParts } from '../shortcuts'
-import { builtinActions, builtinGroups, builtinById, bindings, conflict, bindingConflicts, transferBinding, localShortcutFromEvent, modifierKeys, modifierOnly, eventKey, type BuiltinOverrides } from '../builtin-shortcuts'
+import { builtinActions, builtinGroups, builtinById, bindings, conflict, planBuiltinChange, restoredBindings, localShortcutFromEvent, modifierKeys, modifierOnly, eventKey, type BuiltinOverrides } from '../builtin-shortcuts'
 
 const props = defineProps<{ info: AppInfo; busy: boolean; error?: string }>()
 const emit = defineEmits<{ change: [value: Partial<Settings>] }>()
 const query = ref(''), group = ref('capture'), localError = ref(''), resetConfirm = ref(false)
 const recording = ref<string>(), ready = ref(false), modifiers = ref('')
-const transfer = ref<{ next: BuiltinOverrides; names: string[]; value: string }>()
+const transfer = ref<ReturnType<typeof planBuiltinChange>>()
 let unlisten: UnlistenFn | undefined, disposed = false, generation = 0, heldModifiers = '', modifierTimer = 0
 const overrides = computed(() => props.info.settings.builtinShortcuts ?? {})
 const rows = computed(() => {
@@ -43,22 +43,10 @@ function save(next: BuiltinOverrides, numpadMixed = mixed.value) {
   if (error) { localError.value = error; return }
   localError.value = ''; transfer.value = undefined; emit('change', { builtinShortcuts: next, builtinNumpadMixed: numpadMixed })
 }
-function change(id: string, value?: string) {
-  const keys = value === undefined ? [] : [value]
-  const next = { ...overrides.value, [id]: keys }
-  const action = builtinById.get(id)!
-  if (!action.inherit && JSON.stringify(keys) === JSON.stringify(action.keys)) delete next[id]
-  if (value) {
-    const affected = [action, ...builtinActions.filter(item => item.inherit === id && overrides.value[item.id] === undefined)]
-    const names = new Set<string>()
-    let resolved = { ...next }
-    for (const changed of affected) for (const key of bindings(changed.id, next)) {
-      bindingConflicts(changed.id, key, resolved, mixed.value).forEach(item => names.add(item.action))
-      resolved = transferBinding(changed.id, key, resolved, mixed.value)
-    }
-    if (names.size) { localError.value = ''; transfer.value = { next: resolved, names: [...names], value }; return }
-  }
-  save(next)
+function change(id: string, keys?: string[]) {
+  const plan = planBuiltinChange(id, keys, overrides.value, mixed.value)
+  if (plan.conflicts.length) { localError.value = ''; transfer.value = plan; return }
+  save(plan.next)
 }
 function acceptTransfer() { if (transfer.value) save(transfer.value.next) }
 function mixChanged(event: Event) {
@@ -73,7 +61,7 @@ function record(value: string) {
   const kind = builtinById.get(target)!.kind
   if (kind === 'wheel' && !value.endsWith('Wheel')) return
   stop(); document.getElementById(inputId(target))?.blur()
-  change(target, value)
+  change(target, [value])
 }
 function keydown(event: KeyboardEvent) {
   event.preventDefault(); event.stopPropagation()
@@ -101,9 +89,8 @@ function wheel(event: WheelEvent) {
 }
 function restore(id?: string) {
   stop(); resetConfirm.value = false
-  const next = id ? { ...overrides.value } : {}
-  if (id) delete next[id]
-  save(next, id ? mixed.value : true)
+  if (id) change(id)
+  else save({}, true)
 }
 watch(group, () => { stop(); transfer.value = undefined })
 watch(() => props.info.settings, () => { transfer.value = undefined })
@@ -120,7 +107,7 @@ onBeforeUnmount(() => { disposed = true; stop(); unlisten?.(); window.removeEven
     <div class="page-heading"><div><h1>内置快捷键</h1><p>点击按键框录入，修改后自动保存并立即生效。</p></div></div>
     <div class="shortcut-topline"><label class="shortcut-search"><Search :size="15" /><input v-model="query" type="search" aria-label="搜索内置快捷键" placeholder="搜索动作或快捷键…" /><button v-if="query" aria-label="清除搜索" @click="query = ''"><X :size="14" /></button></label><span class="shortcut-count">{{ rows.length }} 项操作</span></div>
     <div v-if="message" class="inline-error" role="alert"><AlertCircle :size="15" />{{ message }}</div>
-    <div v-if="transfer" class="reset-confirm shortcut-conflict" role="alertdialog" aria-label="快捷键冲突"><p>“{{ label(transfer.value) }}”已用于：{{ transfer.names.join('、') }}。是否清除这些绑定，将按键用于当前操作？</p><div><button class="button" @click="transfer = undefined">取消</button><button class="button confirm" :disabled="busy" @click="acceptTransfer">转移按键</button></div></div>
+    <div v-if="transfer" class="reset-confirm shortcut-conflict" role="alertdialog" aria-label="快捷键冲突"><p><span v-for="item in transfer.conflicts" :key="item.key + item.name">“{{ label(item.key) }}”已用于“{{ item.name }}”。</span>是否清除这些绑定，将按键用于当前操作？</p><div><button class="button" @click="transfer = undefined">取消</button><button class="button confirm" :disabled="busy" @click="acceptTransfer">转移按键</button></div></div>
     <div class="shortcut-tabs" role="tablist" aria-label="内置快捷键场景"><button v-for="tab in builtinGroups" :id="`tab-${tab.id}`" :key="tab.id" role="tab" :aria-selected="group === tab.id" aria-controls="builtin-shortcuts" :class="{ active: group === tab.id }" @click="group = tab.id; query = ''">{{ tab.label }}</button></div>
     <div id="builtin-shortcuts" class="builtin-table" role="tabpanel" :aria-labelledby="`tab-${group}`">
       <div class="builtin-head"><span>操作</span><span>快捷键</span><span /></div>
@@ -130,9 +117,9 @@ onBeforeUnmount(() => { disposed = true; stop(); unlisten?.(); window.removeEven
           <Keyboard :size="14" />
           <input :id="inputId(row.id)" :aria-label="`${row.action}快捷键`" :value="isRecording(row.id) ? modifiers : label(bindings(row.id, overrides)[0] ?? '')" :placeholder="isRecording(row.id) ? (ready ? (row.kind === 'wheel' ? '请滚动滚轮…' : '请按下快捷键…') : '准备录入…') : '点击设置'" readonly :disabled="busy" @focus="start(row.id)" @blur="stop" @keydown="keydown" @keyup="keyup" @wheel="wheel" />
           <button v-if="isRecording(row.id)" aria-label="取消录入" title="取消录入（保留原按键）" @mousedown.prevent @click="stop(); ($event.currentTarget as HTMLElement).closest('.shortcut-field')?.querySelector('input')?.blur()"><X :size="13" /></button>
-          <button v-else :aria-label="`清除${row.action}快捷键`" title="清除此按键" :disabled="busy || !bindings(row.id, overrides)[0]" @click="change(row.id)"><X :size="13" /></button>
+          <button v-else :aria-label="`清除${row.action}快捷键`" title="清除此按键" :disabled="busy || !bindings(row.id, overrides)[0]" @click="change(row.id, [])"><X :size="13" /></button>
         </div>
-        <button class="reset-shortcut" :aria-label="`恢复${row.action}默认快捷键`" :title="`恢复默认：${row.keys.map(label).join(' / ')}`" :disabled="busy || !overrides[row.id]" @click="restore(row.id)"><RotateCcw :size="15" /></button>
+        <button class="reset-shortcut" :aria-label="`恢复${row.action}默认快捷键`" :title="`恢复默认：${restoredBindings(row, overrides).map(label).join(' / ') || '不绑定'}`" :disabled="busy || !overrides[row.id]" @click="restore(row.id)"><RotateCcw :size="15" /></button>
       </div>
       <div v-if="!rows.length" class="empty-search">没有匹配的操作，试试“复制”“缩放”或按键名称。</div>
     </div>

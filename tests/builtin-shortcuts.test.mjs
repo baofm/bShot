@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { builtinActions, bindings, conflict, eventKey, localShortcutFromEvent, matchesBinding, normalizeBinding, transferBinding, modifierOnly } from '../src/builtin-shortcuts.ts'
+import { builtinActions, bindings, conflict, eventKey, localShortcutFromEvent, matchesBinding, normalizeBinding, planBuiltinChange, modifierOnly } from '../src/builtin-shortcuts.ts'
 
 const event = (key, code = '', modifiers = {}) => ({ key, code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...modifiers })
 test('legacy defaults, disabled actions and independent window contexts', () => {
@@ -53,7 +53,7 @@ test('shared actions follow overrides, individual overrides can disable inherita
 })
 test('transfer removes only conflicting bindings; equivalent keypad keys conflict only when mixing', () => {
   const original = { 'capture.copy':['F6'], 'annotation.undo':['F6'], 'annotation.redo':['Ctrl+Y'] }
-  const next = transferBinding('capture.copy','F6',original)
+  const { next } = planBuiltinChange('capture.copy', ['F6'], original)
   assert.deepEqual(next['annotation.undo'], [])
   assert.deepEqual(next['annotation.redo'], ['Ctrl+Y'])
   assert.deepEqual(original['annotation.undo'], ['F6'])
@@ -63,4 +63,19 @@ test('transfer removes only conflicting bindings; equivalent keypad keys conflic
   assert.equal(conflict(distinct, [], undefined, false), undefined)
   assert.ok(modifierOnly('Ctrl+Alt'))
   assert.equal(modifierOnly('Ctrl+A'), false)
+})
+test('reset and re-recording defaults report the inherited key which actually conflicts', () => {
+  const original = { 'capture.copy': ['F6'], 'scroll.auto': ['Enter'] }
+  for (const keys of [undefined, ['Ctrl+C']]) {
+    const { next, conflicts } = planBuiltinChange('capture.copy', keys, original)
+    assert.deepEqual(conflicts, [{ key: 'Enter', name: '切换自动滚动' }])
+    assert.deepEqual(next, { 'scroll.auto': [] })
+    assert.equal(conflict(next), undefined)
+  }
+  const reset = planBuiltinChange('capture.cancel', undefined, { 'capture.cancel': ['F2'], 'capture.detect': ['Escape'] })
+  assert.equal(reset.conflicts[0].key, 'Escape')
+  assert.deepEqual(reset.next, { 'capture.detect': [] })
+  const inherit = planBuiltinChange('scroll.copy', undefined, { ...original, 'scroll.copy': [] })
+  assert.deepEqual(bindings('scroll.copy', inherit.next), ['F6'])
+  assert.deepEqual(planBuiltinChange('scroll.copy', [], original).next['scroll.copy'], [])
 })
