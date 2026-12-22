@@ -77,6 +77,18 @@ export async function writeHistoryRecord(recordsDir, { id, width, height, png })
   )
 }
 
+export function forceStopReviewHost(host) {
+  if (!host?.pid || host.exitCode !== null || host.signalCode !== null) return
+  if (process.platform === 'win32') {
+    // WebView2 and plugin workers may still hold the isolated profile open.
+    const result = spawnSync('taskkill.exe', ['/PID', String(host.pid), '/T', '/F'], {
+      windowsHide: true, timeout: 5000, encoding: 'utf8',
+    })
+    if (result.status === 0) return
+  }
+  host.kill()
+}
+
 export async function createReviewSession(name, { manifestPath } = {}) {
   const build = await loadVerifiedBuild(manifestPath)
   const directory = resolve('artifacts', name)
@@ -145,7 +157,7 @@ export async function createReviewSession(name, { manifestPath } = {}) {
         try {
           await until(() => host.exitCode !== null || host.signalCode !== null, 'host exit', 5000)
         } catch {
-          host.kill()
+          forceStopReviewHost(host)
           await until(() => host.exitCode !== null || host.signalCode !== null, 'forced host exit', 5000)
         }
       }

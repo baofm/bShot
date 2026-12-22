@@ -3,7 +3,26 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadVerifiedBuild, reviewEnvironment, sha256File, writeHistoryRecord, writeReviewReport } from '../scripts/lib/review-harness.mjs'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { forceStopReviewHost, loadVerifiedBuild, reviewEnvironment, sha256File, writeHistoryRecord, writeReviewReport } from '../scripts/lib/review-harness.mjs'
+
+test('forced Windows review shutdown also stops the child worker', { skip: process.platform !== 'win32', timeout: 12000 }, async t => {
+  const script = `
+    const child = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], {windowsHide:true, stdio:'ignore'})
+    process.stdout.write(String(child.pid))
+  `
+  const host = spawn(process.execPath, ['-e', script], { windowsHide: true })
+  t.after(() => forceStopReviewHost(host))
+  const [data] = await once(host.stdout, 'data')
+  const pid = Number(data.toString())
+  assert.ok(pid > 0)
+  process.kill(pid, 0)
+  const exited = once(host, 'exit')
+  forceStopReviewHost(host)
+  await exited
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+})
 
 test('review build refuses changed binaries and persists parseable reports and history fixtures', async () => {
   const root = await mkdtemp(join(tmpdir(), 'bshot-harness-'))
