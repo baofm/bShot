@@ -122,20 +122,6 @@ pub fn migrate_legacy(settings: &mut Settings) {
     }
     settings.builtin_numpad_mixed = false;
     for action in actions() {
-        if !settings.builtin_shortcuts.contains_key(&action.id)
-            && settings.builtin_shortcuts.contains_key(&action.inherit)
-        {
-            let old_keys = if action.id == "pin.close" || action.id == "scroll.cancel" {
-                vec!["Escape".into()]
-            } else {
-                action.keys.clone()
-            };
-            settings
-                .builtin_shortcuts
-                .insert(action.id.clone(), old_keys);
-        }
-    }
-    for action in actions() {
         if settings.builtin_shortcuts.contains_key(&action.id) {
             continue;
         }
@@ -161,7 +147,9 @@ pub fn migrate_legacy(settings: &mut Settings) {
             })
             .cloned()
             .collect::<Vec<_>>();
-        if available != action.keys {
+        // Older child actions kept independent defaults. Only pin those
+        // defaults after checking for conflicts with explicit legacy choices.
+        if available != action.keys || settings.builtin_shortcuts.contains_key(&action.inherit) {
             settings
                 .builtin_shortcuts
                 .insert(action.id.clone(), available);
@@ -553,6 +541,21 @@ mod tests {
                 parse(pad, "").unwrap().normalized(true)
             );
         }
+    }
+    #[test]
+    fn legacy_inherited_defaults_yield_to_explicit_keys_on_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("settings.json"),
+            br#"{"builtinShortcuts":{"capture.copy":["F6"],"scroll.auto":["Enter"]}}"#,
+        )
+        .unwrap();
+        let app = crate::state::AppState::load(dir.path().to_path_buf()).unwrap();
+        let settings = app.settings.lock_unpoisoned();
+        assert_eq!(settings.builtin_shortcuts["scroll.auto"], ["Enter"]);
+        assert!(settings.builtin_shortcuts["scroll.copy"].is_empty());
+        assert_eq!(settings.builtin_shortcuts["capture.copy"], ["F6"]);
+        assert_eq!(settings.builtin_shortcuts["pin.copy"], [default_shortcut("Ctrl+C")]);
     }
     #[test]
     fn migrate_keeps_legacy_overrides_and_independent_contexts() {
