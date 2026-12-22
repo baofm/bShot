@@ -3,14 +3,13 @@ import { mkdir, readFile, writeFile, copyFile, open, cp, rm } from 'node:fs/prom
 import { createHash } from 'node:crypto'
 import { resolve, join } from 'node:path'
 import { prepareMacos } from './prepare-macos.mjs'
+import { buildTarget } from './lib/build-target.mjs'
 
 if (process.argv.includes('--debug') && process.argv.includes('--release')) throw Error('--debug 和 --release 不能同时使用')
 const release = !process.argv.includes('--debug')
 const macos = process.platform === 'darwin'
 const review = process.argv.includes('--review')
-const targetIndex = process.argv.indexOf('--target')
-const triple = targetIndex < 0 ? process.env.CARGO_BUILD_TARGET : process.argv[targetIndex + 1]
-if (targetIndex >= 0 && !triple) throw Error('--target 需要 Rust 目标三元组')
+const triple = buildTarget(process.argv.slice(2))
 const root = resolve(import.meta.dirname, '..')
 const artifacts = join(root, 'artifacts/debug-test')
 const output = join(root, 'debug-review')

@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import { prepareMacos } from './prepare-macos.mjs'
+import { buildTarget } from './lib/build-target.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const env = { ...process.env }
-const targetIndex = process.argv.indexOf('--target')
-const target = targetIndex < 0 ? process.env.CARGO_BUILD_TARGET : process.argv[targetIndex + 1]
+const target = buildTarget(process.argv.slice(2))
 if (process.platform === 'darwin') Object.assign(env, await prepareMacos(target))
 else {
   const prepare = spawn(process.execPath, [resolve(root, 'scripts/prepare-recording.mjs')], { cwd: root, env, stdio: 'inherit' })

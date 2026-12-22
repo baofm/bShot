@@ -3,12 +3,11 @@ import { mkdir, readFile, writeFile, copyFile, open } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { writeBrotliResource } from './lib/compressed-resource.mjs'
+import { buildTarget } from './lib/build-target.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const artifacts = join(root, 'artifacts/translation-plugins')
-const index = process.argv.indexOf('--target')
-const target = index < 0 ? (process.env.CARGO_BUILD_TARGET ?? process.env.TAURI_ENV_TARGET_TRIPLE) : process.argv[index + 1]
-if (index >= 0 && !target) throw Error('--target 需要 Rust 目标三元组')
+const target = buildTarget(process.argv.slice(2), process.env.CARGO_BUILD_TARGET ?? process.env.TAURI_ENV_TARGET_TRIPLE)
 if (!['win32', 'darwin'].includes(process.platform)) throw Error('目前提供 Windows/macOS 翻译插件构建')
 const os = target?.includes('apple-darwin') ? 'macos' : target?.includes('windows') ? 'windows' : process.platform === 'darwin' ? 'macos' : 'windows'
 const arch = target?.split('-')[0] ?? (process.arch === 'arm64' ? 'aarch64' : 'x86_64')
