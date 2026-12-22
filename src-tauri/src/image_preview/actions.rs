@@ -331,6 +331,7 @@ pub async fn preview_image_action(
             window
                 .set_position(PhysicalPosition::new(x, y))
                 .map_err(crate::error::Error::io)?;
+            super::session::request(&app);
             return Ok(size);
         }
         _ => return Err("不支持的图片操作".into()),

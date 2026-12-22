@@ -121,6 +121,11 @@ fn fit_size(image: &CapturedImage, available: LogicalSize<f64>) -> LogicalSize<f
     LogicalSize::new((width * scale).max(32.0), (height * scale).max(32.0))
 }
 
+fn max_window_size(image: &CapturedImage) -> PhysicalSize<u32> {
+    let maximum = zoom_size([image.summary.width, image.summary.height], 5.0);
+    PhysicalSize::new(maximum.width + MARGIN * 2, maximum.height + MARGIN * 2)
+}
+
 pub fn open(app: &AppHandle, image: Arc<CapturedImage>) -> Result<()> {
     open_at(app, image.clone(), image, Document::default(), None).map(|_| ())
 }
@@ -244,6 +249,9 @@ pub fn open_at(
                     }),
             )
             .map_err(crate::error::Error::io)?;
+        window
+            .set_max_size(Some(max_window_size(&recent)))
+            .map_err(crate::error::Error::io)?;
         window.set_size(physical).map_err(crate::error::Error::io)?;
         #[cfg(target_os = "macos")]
         if let Some(position) = position {
@@ -265,10 +273,13 @@ pub fn open_at(
 }
 
 pub fn update(app: &AppHandle, webview: &Webview, image: Arc<CapturedImage>) -> Result<()> {
+    let maximum = max_window_size(&image);
     let state = app.state::<PreviewState>();
     let mut previews = state.0.lock_unpoisoned();
     let preview = previews.get_mut(webview.label()).ok_or("贴图已关闭")?;
     preview.image = image;
+    drop(previews);
+    let _ = webview.window().set_max_size(Some(maximum));
     session::request(app);
     Ok(())
 }
