@@ -90,15 +90,29 @@ function frozenImage(buffer: ArrayBuffer, width: number, height: number) {
 }
 function point(event: MouseEvent): Point { return { x: Math.round(Math.max(0, Math.min(info.value!.width, event.clientX * scale.value))), y: Math.round(Math.max(0, Math.min(info.value!.height, event.clientY * scale.value))) } }
 async function elementRect(event: MouseEvent): Promise<Rect | undefined> {
-  const screen = info.value!, crop = rect.value!, p = point(event)
+  const screen = info.value, crop = rect.value
+  if (!screen || !crop) return
+  const p = point(event)
   const px = p.x + screen.origin[0], py = p.y + screen.origin[1]
   const target = screen.targets.find(([x,y,w,h]) => px >= x && px < x+w && py >= y && py < y+h)
   if (!target) return
   const elements = detectElements.value ? await invoke<[number,number,number,number][]>('detect_screenshot_control', { id, point: [px,py] }).catch(() => []) : []
-  const [left,top,width,height] = elements[0] ?? target
+  let chosen: [number, number, number, number] = target
+  for (const [el, et, ew, eh] of elements) {
+    if (![el, et, ew, eh].every(Number.isFinite)) continue
+    const cl = Math.max(el, target[0]), ct = Math.max(et, target[1])
+    const cr = Math.min(el + ew, target[0] + target[2]), cb = Math.min(et + eh, target[1] + target[3])
+    if (cr > cl && cb > ct && px >= cl && px < cr && py >= ct && py < cb) {
+      chosen = [cl, ct, cr - cl, cb - ct]
+      break
+    }
+  }
+  const [left,top,width,height] = chosen
   const x = left - screen.origin[0] - crop.x, y = top - screen.origin[1] - crop.y
+  const rx = Math.max(0, x), ry = Math.max(0, y)
   const right = Math.min(crop.width, x + width), bottom = Math.min(crop.height, y + height)
-  return { x: Math.max(0,x), y: Math.max(0,y), width: right - Math.max(0,x), height: bottom - Math.max(0,y) }
+  if (right <= rx || bottom <= ry) return
+  return { x: rx, y: ry, width: right - rx, height: bottom - ry }
 }
 function findWindow(p: Point, initial = false) {
   const screen = info.value!
@@ -180,7 +194,10 @@ function down(event: PointerEvent, kind = 'new') {
   entryDragDone = true
   pointerEntry.onPointerDown()
   hoverDetection.cancel()
-  if (kind === 'new' && rect.value) return
+  if (kind === 'new' && rect.value) {
+    if (!pinOnRelease) return
+    rect.value = undefined
+  }
   event.preventDefault()
   const p = point(event)
   const original = rect.value ? { ...rect.value } : { x: p.x, y: p.y, width: 0, height: 0 }
@@ -246,18 +263,18 @@ async function output(action: string) {
       ? outputPayload(resolvedAction, { version: 1, revision: 0, objects: [], appearance: appearance.value }, new Uint8Array(), selection)
       : editor.value.payload(resolvedAction, selection)
     const result = await invoke<{ cancelled: boolean; warning: string | null }>('output_screenshot', await request)
-    if (result.cancelled) { busy.value = false; return }
+    if (result.cancelled) { busy.value = false; if (pinOnRelease) rect.value = undefined; return }
     if (result.warning) { error.value = result.warning; notice.value = '图片已输出，点击此处退出'; return }
     await finishOutput()
-  } catch (cause) { error.value = String(cause); busy.value = false }
+  } catch (cause) { error.value = String(cause); busy.value = false; if (pinOnRelease) rect.value = undefined }
 }
 async function finishOutput() { await invoke('finish_screen_selection', { id, rectangle: null, completed: true }) }
 async function startRecording() {
-  if (!info.value?.capabilities.recording) { error.value = 'macOS 录屏适配中'; return }
+  if (!info.value?.capabilities.recording) { error.value = 'macOS 录屏适配中'; if (pinOnRelease) rect.value = undefined; return }
   if (!rect.value || locked.value || scrolling.value) return
   busy.value = true; error.value = ''
   try { const r=rect.value; await invoke('finish_screen_selection',{id,rectangle:[r.x/scale.value,r.y/scale.value,r.width/scale.value,r.height/scale.value],recording:true}) }
-  catch (cause) {error.value=String(cause);busy.value=false}
+  catch (cause) {error.value=String(cause);busy.value=false;if (pinOnRelease) rect.value = undefined}
 }
 function startLong(across = false) {
   if (!info.value?.capabilities.longScreenshot) { error.value = 'macOS 长截图适配中'; return }
