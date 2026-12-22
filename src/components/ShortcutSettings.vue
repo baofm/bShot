@@ -5,20 +5,20 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { Search, X, RotateCcw, CheckCircle2, Circle, Keyboard, Info, AlertCircle } from '@lucide/vue'
 import type { AppInfo, Settings } from '../types'
 import BuiltinShortcutSettings from './BuiltinShortcutSettings.vue'
-import { globalShortcuts, shortcutDefaults, shortcutFromEvent, shortcutParts, type ShortcutKey } from '../shortcuts'
+import { commonShortcuts, globalShortcuts, planGlobalChange, shortcutDefaults, shortcutFromEvent, shortcutParts, type ShortcutKey } from '../shortcuts'
+import { modifierKeys } from '../builtin-shortcuts'
 
 const props = defineProps<{ info: AppInfo; busy: boolean; builtin: boolean; error?: string }>()
 const emit = defineEmits<{ change: [value: Partial<Settings>] }>()
 const query = ref(''), recording = ref<ShortcutKey>(), ready = ref(false), localError = ref(''), resetConfirm = ref(false)
 const pendingRow = ref<ShortcutKey>(), modifiers = ref('')
 const presetConfirm = ref(false)
-const transfer = ref<{ key: ShortcutKey; other: ShortcutKey; label: string; value: string }>()
-const commonPreset = { captureShortcut:'Ctrl+1', clipboardShortcut:'Ctrl+2', restorePinShortcut:'Ctrl+3' } as const
+const transfer = ref<ReturnType<typeof planGlobalChange>>()
+const commonPreset = commonShortcuts()
+const presetLabel = (key: keyof typeof commonPreset) => shortcutParts(commonPreset[key]).join('+')
 function usePreset() {
   stop(); presetConfirm.value = false
-  const next: Partial<Settings> = { ...commonPreset }
-  for (const item of globalShortcuts) if (!(item.key in commonPreset) && Object.values(commonPreset).some(value => value.toLowerCase() === props.info.settings[item.key].toLowerCase())) next[item.key] = ''
-  emit('change', next)
+  apply(commonPreset)
 }
 let unlisten: UnlistenFn | undefined, disposed = false, generation = 0
 const matches = (...values: (string | undefined)[]) => values.join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
@@ -39,14 +39,16 @@ async function start(key: ShortcutKey) {
   try { await invoke('set_shortcut_recording', { active: true }); if (!disposed && token === generation) ready.value = true }
   catch (error) { if (token === generation) { stop(); localError.value = String(error) } }
 }
-function change(key: ShortcutKey, value: string) {
-  const duplicate = value && globalShortcuts.find(item => item.key !== key && props.info.settings[item.key].toLowerCase() === value.toLowerCase())
+function apply(changes: Partial<Pick<Settings, ShortcutKey>>, key?: ShortcutKey) {
   pendingRow.value = key
-  if (duplicate) { localError.value = ''; transfer.value = {key, other:duplicate.key, label:duplicate.label, value}; return }
-  transfer.value = undefined
   localError.value = ''
-  if (props.info.settings[key] !== value) emit('change', { [key]: value })
+  transfer.value = undefined
+  if (key && props.info.settings[key] === changes[key]) return
+  const plan = planGlobalChange(props.info.settings, changes)
+  if (plan.conflicts.length) transfer.value = plan
+  else emit('change', plan.next)
 }
+function change(key: ShortcutKey, value: string) { apply({ [key]: value }, key) }
 function record(value: string) {
   const key = recording.value
   if (!key || !ready.value || props.busy) return
@@ -60,11 +62,12 @@ function keydown(event: KeyboardEvent) {
   if (event.key === 'Escape') { stop(); (event.target as HTMLInputElement).blur(); return }
   if (!ready.value) return
   if (!event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && ['Backspace', 'Delete'].includes(event.key)) { record(''); return }
-  modifiers.value = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Win'].filter(Boolean).join(' + ')
+  modifiers.value = shortcutParts(modifierKeys(event).join('+')).join(' + ')
   try { const value = shortcutFromEvent(event); if (value) record(value) }
   catch (error) { localError.value = (error as Error).message; pendingRow.value = recording.value }
 }
-function restore() { stop(); localError.value = ''; pendingRow.value = undefined; resetConfirm.value = false; emit('change', shortcutDefaults) }
+function restore() { stop(); resetConfirm.value = false; apply(shortcutDefaults) }
+watch([() => props.info.settings, () => props.builtin], () => { transfer.value = undefined; presetConfirm.value = false })
 watch(() => props.builtin, () => { stop(); query.value = ''; localError.value = ''; resetConfirm.value = false })
 onMounted(async () => {
   window.addEventListener('blur', stop)
@@ -78,8 +81,8 @@ onBeforeUnmount(() => { disposed = true; stop(); unlisten?.(); window.removeEven
   <BuiltinShortcutSettings v-if="builtin" :info="info" :busy="busy" :error="error" @change="emit('change', $event)" />
   <section v-else class="shortcut-page">
     <div class="page-heading"><div><h1>快捷键 / 动作</h1><p>点击按键框直接录入，修改后自动保存并立即生效。</p></div><button class="button" :disabled="busy" @click="stop(); presetConfirm = !presetConfirm">使用常用预设</button></div>
-    <div v-if="presetConfirm" class="reset-confirm" role="alertdialog" aria-label="应用常用快捷键预设"><p>开始截图设为 Ctrl+1，剪贴板贴图设为 Ctrl+2，恢复最近贴图设为 Ctrl+3。将覆盖这三项，并清除其他全局动作占用的同组按键。</p><div><button class="button" @click="presetConfirm=false">取消</button><button class="button confirm" :disabled="busy" @click="usePreset">应用预设</button></div></div>
-    <div v-if="transfer" class="reset-confirm" role="alertdialog" aria-label="全局快捷键冲突"><p>“{{shortcutParts(transfer.value).join(' + ')}}”已用于“{{transfer.label}}”。是否清除原绑定并转移到当前动作？</p><div><button class="button" @click="transfer=undefined">取消</button><button class="button confirm" :disabled="busy" @click="emit('change', {[transfer.other]:'', [transfer.key]:transfer.value}); transfer=undefined">转移按键</button></div></div>
+    <div v-if="presetConfirm" class="reset-confirm" role="alertdialog" aria-label="应用常用快捷键预设"><p>开始截图设为 {{ presetLabel('captureShortcut') }}，剪贴板贴图设为 {{ presetLabel('clipboardShortcut') }}，恢复最近贴图设为 {{ presetLabel('restorePinShortcut') }}。如有冲突，将提示确认转移。</p><div><button class="button" @click="presetConfirm=false">取消</button><button class="button confirm" :disabled="busy" @click="usePreset">应用预设</button></div></div>
+    <div v-if="transfer" class="reset-confirm" role="alertdialog" aria-label="全局快捷键冲突"><p><span v-for="item in transfer.conflicts" :key="item.name">“{{ shortcutParts(item.key).join(' + ') }}”已用于“{{ item.name }}”。</span>是否清除原绑定并转移到全局动作？</p><div><button class="button" @click="transfer=undefined">取消</button><button class="button confirm" :disabled="busy" @click="emit('change', transfer.next); transfer=undefined">转移按键</button></div></div>
     <div class="shortcut-topline"><label class="shortcut-search"><Search :size="15" /><input v-model="query" type="search" aria-label="搜索动作或快捷键" placeholder="搜索动作或快捷键…" /><button v-if="query" aria-label="清除搜索" @click="query = ''"><X :size="14" /></button></label><span class="shortcut-count">{{ enabledCount }} / {{ globalShortcuts.length }} 已设置</span></div>
     <div v-if="message" class="inline-error" role="alert"><AlertCircle :size="15" />{{ message }}</div>
       <div class="shortcut-table">

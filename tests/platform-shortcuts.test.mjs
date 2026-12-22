@@ -1,8 +1,31 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { isCopyShortcut, platformBinding } from '../src/platform.ts'
-import { matchesBinding } from '../src/builtin-shortcuts.ts'
-import { shortcutFromEvent } from '../src/shortcuts.ts'
+import { bindings, conflict, matchesBinding } from '../src/builtin-shortcuts.ts'
+import { commonShortcuts, planGlobalChange, shortcutDefaults, shortcutFromEvent } from '../src/shortcuts.ts'
+
+test('global transfer preserves independent inherited defaults and leaves settings untouched before confirmation', () => {
+  const settings = { ...shortcutDefaults, builtinShortcuts: {}, builtinNumpadMixed: true }
+  const { next, conflicts } = planGlobalChange(settings, { captureShortcut: 'Ctrl+C' })
+  assert.equal(conflicts.length, 2)
+  assert.deepEqual(bindings('scroll.copy', next.builtinShortcuts), ['Enter'])
+  assert.deepEqual(bindings('pin.copy', next.builtinShortcuts), [])
+  assert.equal(next.builtinShortcuts['pin.copy'], undefined)
+  assert.equal(conflict(next.builtinShortcuts, [{ label: 'capture', value: 'Ctrl+C' }]), undefined)
+  assert.deepEqual(settings.builtinShortcuts, {})
+  const moved = planGlobalChange({ ...settings, captureShortcut: 'Ctrl+C' }, { pinShortcut: 'Ctrl+C' })
+  assert.deepEqual(moved.next, { pinShortcut: 'Ctrl+C', captureShortcut: '' })
+})
+
+test('preset checks global and builtin conflicts together and respects keypad settings and platform', () => {
+  const settings = { ...shortcutDefaults, historyShortcut: 'Ctrl+2', builtinShortcuts: { 'capture.detect': ['Ctrl+Numpad1'] }, builtinNumpadMixed: true }
+  const plan = planGlobalChange(settings, commonShortcuts(false))
+  assert.equal(plan.next.historyShortcut, '')
+  assert.deepEqual(plan.next.builtinShortcuts['capture.detect'], [])
+  assert.equal(plan.conflicts.length, 2)
+  assert.equal(planGlobalChange({ ...settings, builtinNumpadMixed: false }, commonShortcuts(false)).next.builtinShortcuts, undefined)
+  assert.deepEqual(Object.values(commonShortcuts(true)), ['Super+1', 'Super+2', 'Super+3'])
+})
 
 test('macOS defaults distinguish redo from destructive clearing and use Command', () => {
   const redo = platformBinding('annotation.redo', 'Ctrl+Y', true)

@@ -1,5 +1,6 @@
 import type { Settings } from './types'
 import { isMac, platformBinding } from './platform.ts'
+import { bindings, builtinActions, builtinGroups, normalizeBinding } from './builtin-shortcuts.ts'
 
 const globalShortcutCatalog = [
   { key: 'screenRecordShortcut', label: '录制屏幕', description: '框选区域，录制后剪辑并导出视频或动图', default: '' },
@@ -40,4 +41,47 @@ export function shortcutParts(value: string): string[] {
   if (isMac) Object.assign(labels, { Super: '⌘', Meta: '⌘', Alt: '⌥', Ctrl: '⌃', Control: '⌃', Shift: '⇧' })
   return value.split('+').map(key => labels[key] ?? key.replace(/^Numpad/, 'Num '))
 }
-export const shortcutDefaults = Object.fromEntries(globalShortcuts.map(item => [item.key, platformBinding(item.key, item.default)])) as Pick<Settings, ShortcutKey>
+export const shortcutDefaults = Object.fromEntries(globalShortcuts.map(item => [item.key, item.default])) as Pick<Settings, ShortcutKey>
+export function commonShortcuts(mac = isMac) {
+  return {
+    captureShortcut: platformBinding('captureShortcut', 'Ctrl+1', mac),
+    clipboardShortcut: platformBinding('clipboardShortcut', 'Ctrl+2', mac),
+    restorePinShortcut: platformBinding('restorePinShortcut', 'Ctrl+3', mac),
+  }
+}
+
+export function planGlobalChange(settings: Settings, changes: Partial<Pick<Settings, ShortcutKey>>) {
+  const next: Partial<Settings> = { ...changes }
+  const conflicts: { key: string; name: string }[] = []
+  const assigned = Object.values(changes).filter(Boolean)
+  for (const item of globalShortcuts) {
+    if (item.key in changes) continue
+    const key = settings[item.key]
+    if (assigned.some(value => normalizeBinding(value, false).toLowerCase() === normalizeBinding(key, false).toLowerCase())) {
+      conflicts.push({ key, name: item.label })
+      next[item.key] = ''
+    }
+  }
+  // Keep existing global/builtin overlaps readable, as the backend does.
+  const normalize = (key: string) => normalizeBinding(key, settings.builtinNumpadMixed).toLowerCase()
+  const existing = new Set(globalShortcuts.map(item => normalize(settings[item.key])))
+  const added = new Set(assigned.map(normalize).filter(key => !existing.has(key)))
+  const overrides = settings.builtinShortcuts ?? {}
+  for (const item of builtinActions) {
+    const key = bindings(item.id, overrides)[0]
+    if (item.kind === 'wheel' || !key || !added.has(normalize(key))) continue
+    const group = builtinGroups.find(group => group.id === item.group)
+    conflicts.push({ key, name: `${group?.label} · ${item.action}` })
+    next.builtinShortcuts ??= { ...overrides }
+    next.builtinShortcuts[item.id] = []
+  }
+  // A child can have its own default (e.g. Enter for scroll.copy). Keep
+  // unrelated keys when clearing its parent would otherwise disable it.
+  if (next.builtinShortcuts) for (const item of builtinActions) {
+    if (!item.inherit || overrides[item.id] !== undefined || next.builtinShortcuts[item.inherit]?.length !== 0) continue
+    const previous = bindings(item.id, overrides)
+    if (previous[0] && !added.has(normalize(previous[0]))) next.builtinShortcuts[item.id] = previous
+    else delete next.builtinShortcuts[item.id]
+  }
+  return { next, conflicts }
+}
