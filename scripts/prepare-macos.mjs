@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename, access } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, rename, access, rm } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { resolve, join } from 'node:path'
@@ -9,27 +9,35 @@ import { buildMinimalMacosFfmpeg } from './build-ffmpeg-macos.mjs'
 const root = resolve(import.meta.dirname, '..')
 const cache = join(root, 'artifacts/macos-tools')
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
-async function download(url, target, hash, size) {
+async function fetchPart(url, path, range) {
+  const child = spawn('/usr/bin/curl', ['--http1.1', '--fail', '--location', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '15', '--max-time', '90', ...range, '--output', path, url], { stdio: ['ignore', 'ignore', 'inherit'] })
+  const code = await new Promise((ok, fail) => { child.once('error', fail); child.once('exit', ok) })
+  if (code !== 0) throw Error(`下载失败：${url}（curl ${code}）`)
+}
+export async function download(url, target, hash, size, fetch = fetchPart) {
   try { const bytes = await readFile(target); if (sha256(bytes) === hash) return bytes } catch {}
   console.log(`准备 ${new URL(url).pathname.split('/').at(-1)}…`)
   const chunk = 1024 * 1024, count = size ? Math.ceil(size / chunk) : 1
   const parts = new Array(count)
   let next = 0
-  await Promise.all(Array.from({ length: Math.min(8, count) }, async () => {
+  const results = await Promise.allSettled(Array.from({ length: Math.min(8, count) }, async () => {
     while (next < count) {
-      const index = next++, path = `${target}.part-${index}`
+      const index = next++, path = `${target}.${process.pid}.part-${index}`
       const range = size ? ['--range', `${index * chunk}-${Math.min(size, (index + 1) * chunk) - 1}`] : []
-      const child = spawn('/usr/bin/curl', ['--http1.1', '--fail', '--location', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '15', '--max-time', '90', ...range, '--output', path, url], { stdio: ['ignore', 'ignore', 'inherit'] })
-      const code = await new Promise((ok, fail) => { child.once('error', fail); child.once('exit', ok) })
-      if (code !== 0) throw Error(`下载失败：${url}（curl ${code}）`)
-      const bytes = await readFile(path)
-      if (size && bytes.length !== Math.min(chunk, size - index * chunk)) throw Error('下载分段不完整')
-      parts[index] = bytes
+      try {
+        await fetch(url, path, range)
+        const bytes = await readFile(path)
+        if (size && bytes.length !== Math.min(chunk, size - index * chunk)) throw Error('下载分段不完整')
+        parts[index] = bytes
+      } finally { await rm(path, { force: true }) }
     }
   }))
+  for (const result of results) if (result.status === 'rejected') throw result.reason
   const bytes = Buffer.concat(parts)
   if (sha256(bytes) !== hash) throw Error(`制品校验失败：${url}`)
-  await writeFile(`${target}.tmp`, bytes); await rename(`${target}.tmp`, target)
+  const temporary = `${target}.${process.pid}.tmp`
+  try { await writeFile(temporary, bytes); await rename(temporary, target) }
+  finally { await rm(temporary, { force: true }) }
   return bytes
 }
 
