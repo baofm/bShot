@@ -128,7 +128,7 @@ async fn select_window(
         .map_err(|e| Error::new("IO_ERROR", e.to_string()))?;
     let id = uuid::Uuid::new_v4().simple().to_string();
     #[cfg(target_os = "macos")]
-    let displays = crate::platform::macos::displays()?;
+    let (displays, capture_scale) = (crate::platform::macos::displays()?, crate::platform::macos::scale());
     #[cfg(not(target_os = "macos"))]
     let displays: Vec<_> = monitors
         .iter()
@@ -234,7 +234,7 @@ async fn select_window(
                     position,
                     size,
                     scale: {
-                        #[cfg(target_os = "macos")] { crate::platform::macos::scale() }
+                        #[cfg(target_os = "macos")] { capture_scale }
                         #[cfg(not(target_os = "macos"))] { monitors.get(index).map_or(1.0, |m| m.scale_factor()) }
                     },
                     frozen: frozen.get(index).cloned(),
@@ -487,7 +487,7 @@ pub async fn finish_screen_selection(
             value["y"] = json!(
                 position.y + ((rect[1] * scale).round() as i32).min(bounds.height as i32 - 1)
             );
-            value["color"] = crate::desktop::color(&value).map_err(crate::error::Error::io)?;
+            value["color"] = crate::desktop::color(&value)?;
         }
         value
     } else {

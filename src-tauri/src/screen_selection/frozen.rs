@@ -8,7 +8,7 @@ pub async fn show_frozen_screen(
     id: String,
     viewport: Option<[f64; 3]>,
 ) -> crate::error::Result<bool> {
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = viewport;
     let (sender, receiver) = oneshot::channel();
     let handle = app.clone();
@@ -34,6 +34,16 @@ pub async fn show_frozen_screen(
             let window = handle
                 .get_webview_window(&label)
                 .ok_or("截图窗口已关闭".to_string())?;
+            #[cfg(target_os = "macos")]
+            if !crate::platform::macos::viewport_matches(viewport, screen.size, screen.scale) {
+                // A hidden WKWebView can still have its standby window dimensions.
+                crate::platform::macos::capture_bounds(&window, [
+                    screen.position.x, screen.position.y, screen.size.width as i32, screen.size.height as i32,
+                ], 0)?;
+                return Ok(false);
+            }
+            #[cfg(any(windows, target_os = "macos"))]
+            let button_down = primary_mouse_button_down();
             #[cfg(windows)]
             {
                 // A late DPI/layout message may have replaced the union frame
@@ -43,15 +53,11 @@ pub async fn show_frozen_screen(
                 if changed || !layout::viewport_matches(viewport, screen.size, window.scale_factor().map_err(Error::io)?) {
                     return Ok(false);
                 }
-                let button_down = primary_mouse_button_down();
                 show_and_focus_windows(&window, button_down)?;
                 // Re-verify bounds immediately after reveal in case ShowWindow
                 // or activation triggered a late Windows DPI/placement adjustment.
                 let _ = layout::ensure(&webview.window(), screen.position, screen.size);
                 let _ = webview.set_focus();
-                if button_down {
-                    spawn_entry_drag_bridge(handle.clone(), id.clone(), label.clone());
-                }
             }
             #[cfg(not(windows))]
             {
@@ -59,6 +65,10 @@ pub async fn show_frozen_screen(
                 window.show().map_err(crate::error::Error::io)?;
                 let _ = window.set_focus();
                 let _ = webview.set_focus();
+            }
+            #[cfg(any(windows, target_os = "macos"))]
+            if button_down {
+                spawn_entry_drag_bridge(handle.clone(), id.clone(), label.clone(), screen.scale);
             }
             if let Some(ready) = item.first_frame.take() {
                 let _ = ready.send(());
@@ -335,7 +345,7 @@ pub async fn get_frozen_screen_info(
         .scale_factor()
         .map_err(crate::error::Error::io)?;
     #[cfg(target_os = "macos")]
-    let cursor = crate::platform::macos::cursor();
+    let cursor = crate::platform::macos::cursor(scale).ok_or("无法读取鼠标位置")?;
     #[cfg(not(target_os = "macos"))]
     let cursor = {
         let position = webview
@@ -364,7 +374,11 @@ fn primary_mouse_button_down() -> bool {
         };
         (GetAsyncKeyState(i32::from(button.0)) as u16 & 0x8000) != 0
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::primary_mouse_down()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         false
     }
@@ -473,10 +487,9 @@ fn show_and_focus_windows(
 /// Fallback cursor/button bridge while the primary mouse button remains held
 /// from before overlay reveal (e.g. if an elevated window retained capture).
 /// Exits as soon as the button is released or the capture session ends.
-#[cfg(windows)]
-fn spawn_entry_drag_bridge(app: AppHandle, id: String, label: String) {
+#[cfg(any(windows, target_os = "macos"))]
+fn spawn_entry_drag_bridge(app: AppHandle, id: String, label: String, _scale: f64) {
     use tauri::Emitter;
-    use windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
     tauri::async_runtime::spawn(async move {
         let mut last: Option<[i32; 2]> = None;
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
@@ -493,11 +506,16 @@ fn spawn_entry_drag_bridge(app: AppHandle, id: String, label: String) {
             if !active {
                 break;
             }
-            let mut pt = POINT::default();
-            let ok = unsafe { GetCursorPos(&mut pt) }.is_ok();
+            #[cfg(windows)]
+            let position = {
+                use windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
+                let mut pt = POINT::default();
+                unsafe { GetCursorPos(&mut pt) }.ok().map(|_| [pt.x, pt.y])
+            };
+            #[cfg(target_os = "macos")]
+            let position = crate::platform::macos::cursor(_scale);
             let down = primary_mouse_button_down();
-            if ok {
-                let pos = [pt.x, pt.y];
+            if let Some(pos) = position {
                 if !down {
                     let _ = app.emit_to(
                         &label,
@@ -572,7 +590,7 @@ fn preview_color(screen: &Screen) -> crate::error::Result<Value> {
             [cursor.x, cursor.y]
         };
         #[cfg(target_os = "macos")]
-        let [cursor_x, cursor_y] = crate::platform::macos::cursor();
+        let [cursor_x, cursor_y] = crate::platform::macos::cursor(scale).ok_or("无法读取鼠标位置")?;
         let x = cursor_x - origin.x;
         let y = cursor_y - origin.y;
         if x < 0 || y < 0 || x >= bounds.width as i32 || y >= bounds.height as i32 {
@@ -585,8 +603,7 @@ fn preview_color(screen: &Screen) -> crate::error::Result<Value> {
         let image = crate::desktop::capture_rgba(&json!({
             "x": origin.x + left, "y": origin.y + top,
             "width": right - left, "height": bottom - top,
-        }))
-        .map_err(crate::error::Error::io)?;
+        }))?;
         let mut pixels = Vec::with_capacity(81);
         // Repeat the edge pixel outside the monitor, rather than sampling a
         // neighbouring display or the black gaps of an irregular desktop.

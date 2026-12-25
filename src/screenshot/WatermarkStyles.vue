@@ -6,6 +6,7 @@ let fontRequest: Promise<string[]> | undefined
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Droplet, Trash2, TypeOutline } from '@lucide/vue'
 import { loadWatermarkPreferences, saveWatermarkPreferences, watermarkPositions, watermarkTimeFormats, type WatermarkStyle, type WatermarkTimeFormat } from './watermark'
+import { isMac, isApplyShortcut } from '../platform'
 import type { ToolbarCommand } from './toolbar'
 const props = defineProps<{ styleValue: WatermarkStyle; editing: boolean; busy: boolean; palette: string[] }>()
 const emit = defineEmits<{ command: [value: ToolbarCommand] }>()
@@ -18,6 +19,11 @@ watch(()=>props.editing, async editing=>{
   if (editing) { draft.value=props.styleValue.content; await nextTick(); field.value?.focus({preventScroll:true}) }
 }, {immediate:true})
 function send(action: string, value?: ToolbarCommand['value']) { emit('command',{action:'watermark.'+action,value}) }
+function applyKey(event: KeyboardEvent) {
+  if (!isApplyShortcut(event)) return
+  event.preventDefault()
+  send('apply')
+}
 function preview() { send('preview',draft.value) }
 function insertTime() {
   const input=field.value
@@ -69,8 +75,8 @@ defineExpose({escape})
       <button aria-label="清除水印" title="清除水印及记忆的文字" :disabled="busy || editing || !styleValue.content" @click="send('clear')"><Trash2 :size="16"/></button>
     </div>
     <div v-if="editing" class="watermark-editor" role="group" aria-label="编辑水印内容" @keydown.stop>
-      <textarea ref="field" v-model="draft" aria-label="水印内容" placeholder="输入水印文字，Enter 换行" maxlength="1024" :disabled="busy" @input="preview" @keydown.esc.stop.prevent="send('cancel')" @keydown.ctrl.enter.stop.prevent="send('apply')"/>
-      <div class="watermark-editor-actions"><button :disabled="busy" @pointerdown.prevent @click="insertTime">插入时间</button><select aria-label="水印时间格式" :value="timeFormat" :disabled="busy" @change="format"><option v-for="(value,id) in watermarkTimeFormats" :key="id" :value="id">{{value.label}}</option></select><span class="watermark-hint">实时预览 · Ctrl+Enter 应用</span><button :disabled="busy" @click="send('cancel')">取消</button><button class="apply" :disabled="busy" @click="send('apply')">应用</button></div>
+      <textarea ref="field" v-model="draft" aria-label="水印内容" placeholder="输入水印文字，Enter 换行" maxlength="1024" :disabled="busy" @input="preview" @keydown.esc.stop.prevent="send('cancel')" @keydown.enter="applyKey"/>
+      <div class="watermark-editor-actions"><button :disabled="busy" @pointerdown.prevent @click="insertTime">插入时间</button><select aria-label="水印时间格式" :value="timeFormat" :disabled="busy" @change="format"><option v-for="(value,id) in watermarkTimeFormats" :key="id" :value="id">{{value.label}}</option></select><span class="watermark-hint">实时预览 · {{ isMac ? '⌘↩' : 'Ctrl+Enter' }} 应用</span><button :disabled="busy" @click="send('cancel')">取消</button><button class="apply" :disabled="busy" @click="send('apply')">应用</button></div>
     </div>
   </div>
 </template>

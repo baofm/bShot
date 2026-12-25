@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { invoke } from './api/invoke'
+import { commandError, CommandError } from './api/error'
+import { shortcutText } from './shortcuts'
+import { trayLabel } from './platform'
 import { listen } from '@tauri-apps/api/event'
 import { useTauriListeners } from './composables/useTauriListeners'
 import { ScanLine, Video, Pin, Clipboard, FolderOpen, History, Pipette, Settings2, RotateCcw, Keyboard, HardDrive, Info, House, Power, Check, LoaderCircle, ChevronRight, ArrowUpRight, X } from '@lucide/vue'
@@ -16,6 +19,12 @@ const pendingAction = ref<string>()
 // Opening a separate history window must not briefly dim the launcher controls.
 const busy = computed(() => pendingAction.value !== undefined && pendingAction.value !== 'history')
 const saving = ref(false), error = ref(''), notice = ref('')
+const screenPermissionDenied = ref(false)
+function actionError(reason: unknown) {
+  const failure = commandError(reason)
+  screenPermissionDenied.value = failure instanceof CommandError && failure.code === 'SCREEN_PERMISSION_DENIED'
+  error.value = failure.message
+}
 const page = ref('home')
 const navigation = [
   { id: 'general', label: '通用设置', icon: Settings2 },
@@ -36,22 +45,28 @@ function notify(message: string) {
 }
 async function refresh() {
   info.value = await invoke<AppInfo>('get_app_info')
+  if (screenPermissionDenied.value && info.value.permissions?.screen) {
+    screenPermissionDenied.value = false
+    error.value = ''
+  }
   applyTheme(info.value.settings.theme)
 }
 async function run(action: string) {
   if (pendingAction.value !== undefined) return
   pendingAction.value = action; error.value = ''; notice.value = ''
+  screenPermissionDenied.value = false
   try {
     const result = await invoke<{ color?: string; hidden?: boolean; count?: number }>('app_action', { action })
     if (result.color) notify(`颜色 ${result.color} 已复制`)
     if (action === 'close-all-pins') notify('已关闭全部贴图')
     if (action === 'toggle-pins') notify(result.count ? `已${result.hidden ? '隐藏' : '恢复'} ${result.count} 张贴图` : '当前没有需要切换显示的贴图')
     if (action === 'restore-pin-input') notify(result.count ? `已恢复 ${result.count} 张贴图的鼠标操作` : '当前没有启用鼠标穿透的贴图')
-  } catch (reason) { error.value = String(reason) }
+  } catch (reason) { actionError(reason) }
   finally { pendingAction.value = undefined }
 }
 async function save(change: Partial<Settings>) {
   if (!info.value || saving.value) return
+  screenPermissionDenied.value = false
   saving.value = true; error.value = ''; notice.value = ''
   const settings = { ...info.value.settings, ...change }
   try {
@@ -63,13 +78,13 @@ async function save(change: Partial<Settings>) {
     await refresh().catch(() => {})
   } finally { saving.value = false }
 }
-function navigate(destination: string) { page.value = destination; error.value = ''; notice.value = '' }
+function navigate(destination: string) { page.value = destination; screenPermissionDenied.value = false; error.value = ''; notice.value = '' }
 function refreshPermissions() { if (!busy.value && !saving.value) void refresh().catch(() => {}) }
 onMounted(async () => {
   window.addEventListener('focus', refreshPermissions)
   try {
     await Promise.all([
-      listeners.add(listen<string>('input-error', event => error.value = event.payload)),
+      listeners.add(listen<unknown>('input-error', event => actionError(event.payload))),
       listeners.add(listen<boolean>('pin-close-confirmation-changed', event => { if (info.value) info.value.settings.confirmPinClose = event.payload })),
       listeners.add(listen<string>('open-settings-page', event => { if (event.payload === 'translation' || event.payload === 'ocr') navigate(event.payload) })),
     ])
@@ -99,30 +114,31 @@ onBeforeUnmount(() => { window.removeEventListener('focus', refreshPermissions);
       <header class="topbar"><span>{{ page === 'home' ? '工作空间' : '偏好设置' }}</span><ChevronRight :size="13" /><strong>{{ currentTitle }}</strong><span class="save-status" role="status"><LoaderCircle v-if="saving" :size="14" class="spin" /><Check v-else-if="notice" :size="14" />{{ saving ? '正在保存…' : notice }}</span></header>
       <div class="page-scroll" :key="page">
         <p v-for="item in info?.shortcutErrors" :key="item" class="inline-error" role="alert">{{ item }}</p>
-        <p v-if="error && page !== 'shortcuts' && page !== 'builtin'" class="inline-error" role="alert">{{ error }}</p>
+        <p v-if="error && screenPermissionDenied" class="inline-error" role="alert">{{ error }} <button class="button secondary" :disabled="busy" @click="run('screen-permission')">打开屏幕录制设置</button></p>
+        <p v-else-if="error && page !== 'shortcuts' && page !== 'builtin'" class="inline-error" role="alert">{{ error }}</p>
         <section v-if="page === 'home'" class="dashboard">
           <div class="page-heading"><div><h1>随手截取，轻松记录</h1><p>从一张截图开始，标注、贴图与文字识别都在这里。</p></div><button class="icon-button settings-toggle" aria-label="打开设置" title="设置" @click="navigate('general')"><Settings2 :size="18" /></button></div>
           <div class="primary-actions">
-            <button class="capture" :disabled="busy || !info?.settings.screenshot.enabled" @click="run('screenshot')"><span class="action-icon"><ScanLine :size="25" /></span><strong>开始截图</strong><span>框选屏幕，标注后复制或保存</span><kbd>{{ info?.settings.captureShortcut || '未设置快捷键' }}</kbd><ArrowUpRight class="action-arrow" :size="18" /></button>
-            <button class="pin" :disabled="busy || !info?.settings.screenshot.enabled" @click="run('screenshot-pin')"><span class="action-icon"><Pin :size="25" /></span><strong>截图并贴图</strong><span>悬浮在桌面，随时参考和划词</span><kbd>{{ info?.settings.pinShortcut || '未设置快捷键' }}</kbd><ArrowUpRight class="action-arrow" :size="18" /></button>
+            <button class="capture" :disabled="busy || !info?.settings.screenshot.enabled" @click="run('screenshot')"><span class="action-icon"><ScanLine :size="25" /></span><strong>开始截图</strong><span>框选屏幕，标注后复制或保存</span><kbd>{{ shortcutText(info?.settings.captureShortcut) || '未设置快捷键' }}</kbd><ArrowUpRight class="action-arrow" :size="18" /></button>
+            <button class="pin" :disabled="busy || !info?.settings.screenshot.enabled" @click="run('screenshot-pin')"><span class="action-icon"><Pin :size="25" /></span><strong>截图并贴图</strong><span>悬浮在桌面，随时参考和划词</span><kbd>{{ shortcutText(info?.settings.pinShortcut) || '未设置快捷键' }}</kbd><ArrowUpRight class="action-arrow" :size="18" /></button>
           </div>
           <h2 class="section-label">常用工具</h2>
           <div class="utilities">
-            <button :disabled="busy || !info?.settings.screenshot.enabled || !info?.capabilities.recording" @click="run('record-screen')"><Video /><span>录制屏幕<small>{{ info?.capabilities.recording ? info.settings.screenRecordShortcut || '剪辑、倍速与键鼠效果' : 'macOS 录屏适配中' }}</small></span></button>
-            <button :disabled="busy" @click="run('pin-clipboard')"><Clipboard /><span>剪贴板贴图<small>{{ info?.settings.clipboardShortcut || '将图片贴到桌面' }}</small></span></button>
+            <button :disabled="busy || !info?.settings.screenshot.enabled || !info?.capabilities.recording" @click="run('record-screen')"><Video /><span>录制屏幕<small>{{ info?.capabilities.recording ? shortcutText(info.settings.screenRecordShortcut) || '剪辑、倍速与键鼠效果' : 'macOS 录屏适配中' }}</small></span></button>
+            <button :disabled="busy" @click="run('pin-clipboard')"><Clipboard /><span>剪贴板贴图<small>{{ shortcutText(info?.settings.clipboardShortcut) || '将图片贴到桌面' }}</small></span></button>
             <button :disabled="busy" @click="run('open-file')"><FolderOpen /><span>打开图片<small>标注本地图片</small></span></button>
             <button :disabled="busy" @click="run('history')"><History /><span>截图历史<small>继续编辑已有记录</small></span></button>
             <button :disabled="busy" @click="run('restore-pin')"><RotateCcw /><span>恢复最近贴图<small>找回本次使用的贴图</small></span></button>
-            <button :disabled="busy" aria-label="关闭全部贴图" @click="run('close-all-pins')"><X /><span>关闭全部贴图<small>{{ info?.settings.closeAllPinsShortcut || '清空桌面贴图，保留历史' }}</small></span></button>
-            <button :disabled="busy" @click="run('toggle-pins')"><Pin /><span>隐藏／恢复全部贴图<small>{{ info?.settings.togglePinsShortcut || '暂时收起，再次点击恢复' }}</small></span></button>
-            <button :disabled="busy" @click="run('restore-pin-input')"><Pin /><span>恢复贴图鼠标操作<small>{{ info?.settings.restorePinInputShortcut || '解除全部贴图的鼠标穿透' }}</small></span></button>
+            <button :disabled="busy" aria-label="关闭全部贴图" @click="run('close-all-pins')"><X /><span>关闭全部贴图<small>{{ shortcutText(info?.settings.closeAllPinsShortcut) || '清空桌面贴图，保留历史' }}</small></span></button>
+            <button :disabled="busy" @click="run('toggle-pins')"><Pin /><span>隐藏／恢复全部贴图<small>{{ shortcutText(info?.settings.togglePinsShortcut) || '暂时收起，再次点击恢复' }}</small></span></button>
+            <button :disabled="busy" @click="run('restore-pin-input')"><Pin /><span>恢复贴图鼠标操作<small>{{ shortcutText(info?.settings.restorePinInputShortcut) || '解除全部贴图的鼠标穿透' }}</small></span></button>
             <button :disabled="busy || !info?.settings.screenshot.enabled" @click="run('color')"><Pipette /><span>屏幕取色<small>复制 HEX 颜色值</small></span></button>
             <button :disabled="busy" @click="run('edit-clipboard')"><Clipboard /><span>编辑剪贴板图片<small>标注、保存与文字识别</small></span></button>
           </div>
           <div class="tip-card"><span class="tip-icon"><Pin :size="18" /></span><div><strong>贴图，也可以直接选中文字</strong><p>拖选文字即可复制或标记。{{ [shortcutHint('进入标注','pin.edit'), shortcutHint('+ 拖动移动','pin.move'), shortcutHint('关闭','pin.close')].filter(Boolean).join('，') }}</p></div></div>
-          <p class="home-footnote">离线识别，图片留在本机。关闭主窗口后，bShot 会继续驻留托盘。</p>
+          <p class="home-footnote">离线识别，图片留在本机。关闭主窗口后，bShot 会继续驻留{{ trayLabel }}。</p>
         </section>
-        <SettingsPanel v-else-if="info" :page="page" :info="info" :busy="saving" :error="error" @change="save" @action="run" @restored="refresh" />
+        <SettingsPanel v-else-if="info" :page="page" :info="info" :busy="saving" :error="screenPermissionDenied ? undefined : error" @change="save" @action="run" @restored="refresh" />
         <div v-else class="loading-state" role="status"><LoaderCircle :size="20" class="spin" />正在加载设置…</div>
       </div>
     </div>

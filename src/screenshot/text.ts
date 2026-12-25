@@ -1,9 +1,10 @@
+import { defaultFontFamily } from '../platform.ts'
 import type { Annotation } from './canvas'
 import { arrowPaths } from './arrow'
 import { rotateVector, type Point } from './shapeTransform'
 
 export const defaultTextStyle = {
-  family: 'Microsoft YaHei', size: 24, bold: false, italic: false, outline: false,
+  family: defaultFontFamily, size: 24, bold: false, italic: false, outline: false,
   outlineColor: '#ffffff', outlineWidth: 2, background: false,
   backgroundColor: '#ffffff', opacity: 100, radius: 5, padding: 10,
 }

@@ -83,3 +83,17 @@ node scripts/verify-macos.mjs --require-native-input
 - 完整原生截图/录屏验收仍未通过：屏幕录制和辅助功能权限为 false，真实采集阶段被系统拒绝，后续鼠标拖选和录屏未执行。报告：`artifacts/macos-review/run-1796724635359/report.json`。报告包含本轮应用构建摘要；结构化权限错误会显示明确的中文原因。
 
 测试程序仍为 `debug-review/debug-test.app`，Intel Release 主程序 26,121,616 字节（24.91 MiB），SHA-256：`c24caf9a366e23880643b48a047bb0bdda9497cca68e899b75e80ad238317814`；本地签名验证通过。构建日志在 `artifacts/debug-test/`，本轮检查日志、备份和汇总在 `artifacts/pull-build-20261208-174658/`。
+
+## 多屏截图和权限处理复核（2026-12-25）
+
+本轮基于 `fe1a634`，在 Intel Mac、macOS 26.7.3（25G342）上使用 `node scripts/build.mjs --debug --review` 构建。应用位于 `debug-review/debug-test.app`，标识为 `dev.baofm.bshot.review`。主程序 SHA-256 为 `19d97e5c791c0dc4e6dca2557a41ec84390909af2756203a474e961b20689d9f`，本地签名校验通过。构建清单保存在 `artifacts/debug-test/build.json`。
+
+- 截图和录屏共用显示器裁剪计算。截图将桌面左上角坐标换算为 Core Graphics 画布坐标，直接绘制到 Rust 图像缓冲区。合成图像测试检查了上下排列、负坐标、屏幕空隙、Retina 局部裁剪和每块图像的行序。Rust 测试覆盖了网页窗口与采集画面缩放比例不同的情况。
+- 工作台显示 Mac 快捷键，通用设置显示麦克风状态。取色预览只检查屏幕录制权限，不重复请求授权。未授权时，工作台提供「打开屏幕录制设置」按钮。
+- 前端类型检查和生产构建通过。Node 测试 95 项通过，跳过两项 Windows 专用测试。Rust 工作区启用 `desktop-review` 后 117 项通过，忽略一项手动性能测试，Clippy 通过。普通构建的宿主测试另有 108 项通过，忽略同一项性能测试。原生 Objective-C 源码通过 x86_64 和 arm64 的 Clang 语法检查。
+- 精简 FFmpeg 的 9 项检查通过，涵盖签名与依赖、RGBA 和 JPEG 输入分别导出 MP4、GIF、WebP，以及音频裁剪、变速和补齐。报告见 `artifacts/ffmpeg-minimal/verify-1798185629325/report.json`。
+- `node scripts/verify-macos.mjs --plugins-only` 通过 13 项，包括离线 OCR、贴图、韩语模型下载与清理、在线翻译和复制。追加 `--offline-plugins` 后通过 11 项，明确跳过两项联网检查。两份报告分别位于 `artifacts/macos-review/run-1798183330897/` 和 `artifacts/macos-review/run-1798183318496/`。
+
+**完整验收受系统权限阻挡。** `node scripts/verify-macos.mjs --require-native-input` 通过前述 13 项，并确认屏幕录制被拒绝后工作台显示设置入口。系统返回 `SCREEN_PERMISSION_DENIED`，屏幕录制、辅助功能和输入监控均未授权，麦克风尚未请求。报告见 `artifacts/macos-review/run-1798186136163/report.json`。
+
+复测时，在「系统设置 → 隐私与安全性」中为当前测试程序打开「屏幕与系统音频录制」和「辅助功能」，按提示重启并完全退出 bShot，然后重新运行上述严格验收命令。本轮未实测真实截图、原生拖选、长截图和录屏，也未实测多显示器、麦克风、Apple Silicon 或 macOS 14。

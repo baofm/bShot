@@ -12,6 +12,14 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { loadWatermarkPreferences, saveWatermarkPreferences } from '../screenshot/watermark'
 import PinShadowControls from './PinShadowControls.vue'
 import { invoke } from '../api/invoke'
+import { trayLabel } from '../platform'
+const microphoneStatus = {
+  notDetermined: '首次开启麦克风录制时请求权限。',
+  authorized: '已允许。仅在开启麦克风录制时采集声音。',
+  denied: '尚未允许。需要录制麦克风时，请在系统设置中开启。',
+  restricted: '系统限制了麦克风访问，请联系设备管理员。',
+  unknown: '无法读取权限状态，请在系统设置中检查。',
+}
 const directoryBusy=ref(false),saveError=ref('')
 async function chooseDirectory(){
   directoryBusy.value=true;saveError.value=''
@@ -55,13 +63,13 @@ function number(event: Event, key: 'borderWidth' | 'historyLimit' | 'historyMaxM
         <div class="setting-row"><div class="setting-copy"><span>屏幕录制</span><p>用于截图、取色和录屏。{{ info.permissions.screen ? '已允许。' : '尚未允许，授权后请按系统提示重新启动。' }}</p></div><button @click="emit('action','screen-permission')">系统设置</button></div>
         <div class="setting-row"><div class="setting-copy"><span>辅助功能</span><p>用于控件检测和自动滚动；手动框选无需此权限。{{ info.permissions.accessibility ? '已允许。' : '尚未允许。' }}</p></div><button @click="emit('action','accessibility-permission')">系统设置</button></div>
         <div class="setting-row"><div class="setting-copy"><span>输入监控</span><p>仅在录屏前开启“记录按键”时需要。{{ info.permissions.inputMonitoring ? '已允许。' : '尚未允许。' }}</p></div><button @click="emit('action','input-permission')">系统设置</button></div>
-        <div class="setting-row"><div class="setting-copy"><span>麦克风</span><p>仅在开启麦克风录制时请求权限。</p></div><button @click="emit('action','microphone-permission')">系统设置</button></div>
+        <div class="setting-row"><div class="setting-copy"><span>麦克风</span><p>{{ microphoneStatus[info.permissions.microphone] }}</p></div><button @click="emit('action','microphone-permission')">系统设置</button></div>
       </div></section>
       <section class="settings-section"><h2 class="section-label">窗口与运行</h2><div class="settings-card">
         <div class="setting-row"><div class="setting-copy"><span>开机启动</span><p v-if="info.loginStatus === 'requiresApproval'">已申请登录启动，请在系统设置中允许 bShot。<button @click="emit('action','login-settings')">打开登录项设置</button></p><p v-else>登录后自动运行，随时使用截图快捷键；可配合“启动时隐藏主窗口”。</p></div><button class="switch" :class="{checked:info.settings.startAtLogin}" role="switch" :aria-checked="info.settings.startAtLogin" aria-label="开机启动" :disabled="busy" @click="emit('change',{startAtLogin:!info.settings.startAtLogin})"><span/></button></div>
-        <div class="setting-row"><div class="setting-copy"><span>启动时隐藏主窗口</span><p>手动启动也直接驻留托盘；再次打开程序或点击托盘可显示主界面。</p></div><button class="switch" :class="{checked:info.settings.startHidden}" role="switch" :aria-checked="info.settings.startHidden" aria-label="启动时隐藏主窗口" :disabled="busy" @click="emit('change',{startHidden:!info.settings.startHidden})"><span/></button></div>
+        <div class="setting-row"><div class="setting-copy"><span>启动时隐藏主窗口</span><p>手动启动时也驻留{{ trayLabel }}，再次打开程序或点击{{ trayLabel }}图标可显示主界面。</p></div><button class="switch" :class="{checked:info.settings.startHidden}" role="switch" :aria-checked="info.settings.startHidden" aria-label="启动时隐藏主窗口" :disabled="busy" @click="emit('change',{startHidden:!info.settings.startHidden})"><span/></button></div>
         <div class="setting-row"><div class="setting-copy"><span>重启后恢复贴图</span><p>在本机保存贴图、已完成的标注、位置和窗口状态（最多 100 张、256 MiB）。约每秒保存变动；关闭后清除恢复数据，不影响截图历史。</p></div><button class="switch" :class="{checked:info.settings.restorePins}" role="switch" :aria-checked="info.settings.restorePins" aria-label="重启后恢复贴图" :disabled="busy" @click="emit('change',{restorePins:!info.settings.restorePins})"><span/></button></div>
-        <div class="setting-row"><div class="setting-copy"><span>关闭窗口后驻留托盘</span><p>继续使用全局快捷键，点击托盘图标可重新打开主界面。</p></div><span class="state-label">默认开启</span></div>
+        <div class="setting-row"><div class="setting-copy"><span>关闭窗口后驻留{{ trayLabel }}</span><p>继续使用全局快捷键，点击{{ trayLabel }}图标可重新打开主界面。</p></div><span class="state-label">默认开启</span></div>
         <div class="setting-row"><div class="setting-copy"><span>离线文字识别</span><p>内置识别模型，截图和贴图无需联网即可识字。</p></div><span class="state-label"><ShieldCheck :size="14" />本地处理</span></div>
       </div></section>
       <section class="settings-section"><h2 class="section-label">图片保存</h2><div class="settings-card">

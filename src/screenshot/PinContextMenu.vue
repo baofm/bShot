@@ -6,6 +6,7 @@ import type {UnlistenFn} from '@tauri-apps/api/event'
 import PinShadowControls from '../components/PinShadowControls.vue'
 import {defaultPinShadow,type PinShadow} from './pin-shadow'
 import {shortcutTitle} from '../builtin-shortcut-runtime'
+import {trayLabel} from '../platform'
 import type {PinWindowState} from '../types'
 const groups=[
   [{id:'edit',label:'标注'},{id:'ocr',label:'识别文字 (OCR)'}],
@@ -101,7 +102,7 @@ onBeforeUnmount(()=>{disposed=true;observer?.disconnect();stop?.();removeEventLi
         </div>
       </template>
       <div v-if="shadowPanel" class="shadow-options" @keydown.esc.capture.stop.prevent="showShadowPanel(false)"><button class="shadow-back" type="button" @click="showShadowPanel(false)">‹ 返回贴图菜单</button><PinShadowControls :value="shadow" live @change="setShadow"/></div>
-      <small v-else class="input-hint">穿透后可从托盘恢复鼠标操作</small>
+      <small v-else class="input-hint">穿透后可从{{ trayLabel }}恢复鼠标操作</small>
       <p v-if="error" role="alert">{{error}}</p>
     </div>
   </main>

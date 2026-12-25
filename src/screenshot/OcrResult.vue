@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { invoke } from '../api/invoke'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { isMac } from '../platform'
 import { Copy } from '@lucide/vue'
 
 const loading = ref(true), text = ref(''), error = ref(''), copied = ref(false), hasResult = ref(false)
@@ -18,7 +19,7 @@ async function recognize() {
 }
 async function copy() {
   try { await navigator.clipboard.writeText(text.value); copied.value = true }
-  catch { error.value = '复制失败，可选中文字后按 Ctrl+C' }
+  catch { error.value = `复制失败，可选中文字后按 ${isMac ? '⌘C' : 'Ctrl+C'}` }
 }
 async function settings() {
   try { await invoke('open_ocr_settings') }

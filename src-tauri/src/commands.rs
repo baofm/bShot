@@ -344,6 +344,11 @@ async fn capture(app: &AppHandle, mode: &str) -> Result<serde_json::Value> {
         return Err("已有屏幕选择正在进行".into());
     }
     let _guard = CaptureGuard;
+    // Keep the launcher visible during the macOS prompt. Only this explicit
+    // action may ask for access, never a repeated color preview or refresh.
+    #[cfg(target_os = "macos")]
+    tauri::async_runtime::spawn_blocking(|| crate::platform::macos::ensure_screen_permission(true))
+        .await.map_err(crate::error::Error::io)??;
     let visible = app
         .get_window("main")
         .is_some_and(|w| w.is_visible().unwrap_or(false));
@@ -384,8 +389,7 @@ async fn capture_inner(app: &AppHandle, mode: &str) -> Result<serde_json::Value>
             _ => "frozen",
         },
     )
-    .await
-    .map_err(crate::error::Error::io)?;
+    .await?;
     if selection.is_null() {
         return Ok(serde_json::json!({"kind":"cancelled"}));
     }

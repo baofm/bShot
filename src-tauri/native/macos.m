@@ -3,6 +3,8 @@
 #import <ServiceManagement/ServiceManagement.h>
 #import <Security/Security.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <AVFoundation/AVFoundation.h>
+#include "capture_geometry.h"
 #include <unistd.h>
 #include <signal.h>
 
@@ -34,23 +36,27 @@ char *bshot_displays(void) {
 }
 bool bshot_screen_permission(bool request) {
     if (CGPreflightScreenCaptureAccess()) return true;
-    if (request) CGRequestScreenCaptureAccess();
+    if (!request) return false;
+    CGRequestScreenCaptureAccess();
     return CGPreflightScreenCaptureAccess();
 }
-void bshot_cursor(int32_t *x, int32_t *y) {
+bool bshot_primary_mouse_down(void) {
+    return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft);
+}
+bool bshot_cursor(double scale, int32_t *x, int32_t *y) {
     CGEventRef event = CGEventCreate(NULL);
-    CGPoint point = event ? CGEventGetLocation(event) : CGPointZero;
-    if (event) CFRelease(event);
-    double scale = desktop_scale();
+    if (!event) return false;
+    CGPoint point = CGEventGetLocation(event);
+    CFRelease(event);
     *x = (int32_t)llround(point.x*scale); *y = (int32_t)llround(point.y*scale);
+    return true;
 }
 
 // Called on a worker thread. Completion blocks never retain caller-owned pointers,
 // so a timed-out capture can finish safely after this function has returned.
-char *bshot_capture(int32_t x, int32_t y, uint32_t width, uint32_t height, uint8_t **output) {
+char *bshot_capture(int32_t x, int32_t y, uint32_t width, uint32_t height, uint8_t *output) {
     @autoreleasepool {
         if (NSThread.isMainThread) return message(@"屏幕采集不能在主线程执行");
-        if (!bshot_screen_permission(true)) return message(@"请在系统设置 → 隐私与安全性 → 屏幕录制中允许 bShot，然后重新尝试截图；系统提示时请重新启动应用。");
         __block SCShareableContent *content = nil;
         __block NSError *failure = nil;
         dispatch_semaphore_t ready = dispatch_semaphore_create(0);
@@ -61,19 +67,16 @@ char *bshot_capture(int32_t x, int32_t y, uint32_t width, uint32_t height, uint8
         if (!content) return message(failure.localizedDescription ?: @"无法读取显示器");
         double scale = desktop_scale();
         CGRect request = CGRectMake(x/scale,y/scale,width/scale,height/scale);
-        NSMutableData *pixels = [NSMutableData dataWithLength:(size_t)width*height*4];
         CGColorSpaceRef color = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        CGContextRef canvas = CGBitmapContextCreate(pixels.mutableBytes,width,height,8,(size_t)width*4,color,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+        if (!color) return message(@"无法创建截图色彩空间");
+        CGContextRef canvas = CGBitmapContextCreate(output,width,height,8,(size_t)width*4,color,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
         CGColorSpaceRelease(color);
         if (!canvas) return message(@"无法分配截图画布");
         CGContextSetRGBFillColor(canvas,0,0,0,1); CGContextFillRect(canvas,CGRectMake(0,0,width,height));
-        // CGImage and bitmap-context row storage already have matching order.
-        // A UIKit-style flipped transform would invert the exported pixels.
         BOOL captured = NO;
         for (SCDisplay *display in content.displays) {
-            CGRect frame = CGDisplayBounds(display.displayID);
-            CGRect intersection = CGRectIntersection(frame,request);
-            if (CGRectIsNull(intersection) || CGRectIsEmpty(intersection)) continue;
+            BShotDisplaySlice slice;
+            if (!bshot_display_slice(request, CGDisplayBounds(display.displayID), scale, &slice)) continue;
             NSMutableArray *excluded = [NSMutableArray array];
             for (SCWindow *window in content.windows) {
                 // Keep existing pins in screenshots; omit only capture/recording UI.
@@ -82,9 +85,9 @@ char *bshot_capture(int32_t x, int32_t y, uint32_t width, uint32_t height, uint8
             }
             SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:excluded];
             SCStreamConfiguration *config = [SCStreamConfiguration new];
-            config.sourceRect = CGRectOffset(intersection,-frame.origin.x,-frame.origin.y);
-            config.width = MAX(1,llround(intersection.size.width*scale));
-            config.height = MAX(1,llround(intersection.size.height*scale));
+            config.sourceRect = slice.source;
+            config.width = slice.pixels.size.width;
+            config.height = slice.pixels.size.height;
             config.showsCursor = NO; config.scalesToFit = YES;
             __block CGImageRef result = NULL;
             __block NSError *captureError = nil;
@@ -99,15 +102,11 @@ char *bshot_capture(int32_t x, int32_t y, uint32_t width, uint32_t height, uint8
                 CGContextRelease(canvas); return message(@"截图超时，请重新尝试");
             }
             if (!result) { CGContextRelease(canvas); return message(captureError.localizedDescription ?: @"屏幕采集失败"); }
-            CGRect destination = CGRectMake(llround((intersection.origin.x-request.origin.x)*scale),llround((intersection.origin.y-request.origin.y)*scale),config.width,config.height);
-            CGContextDrawImage(canvas,destination,(__bridge CGImageRef)retainedImage);
+            CGContextDrawImage(canvas,bshot_bottom_origin(slice.pixels, height),(__bridge CGImageRef)retainedImage);
             captured = YES;
         }
         CGContextRelease(canvas);
         if (!captured) return message(@"坐标不在屏幕范围内");
-        *output = malloc(pixels.length);
-        if (!*output) return message(@"截图内存不足");
-        memcpy(*output,pixels.bytes,pixels.length);
         return NULL;
     }
 }
@@ -498,9 +497,12 @@ char *bshot_controls(uint32_t target,int32_t x,int32_t y) {
         NSArray *windows=CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow,target));
         pid_t expected=0;for(NSDictionary *window in windows)if([window[(id)kCGWindowNumber] unsignedIntValue]==target)expected=[window[(id)kCGWindowOwnerPID] intValue];
         if(!expected)return strdup("[]");
-        double scale=desktop_scale();AXUIElementRef system=AXUIElementCreateSystemWide(),element=NULL;
-        AXUIElementSetMessagingTimeout(system,0.15);
-        AXError error=AXUIElementCopyElementAtPosition(system,x/scale,y/scale,&element);CFRelease(system);
+        // A system-wide hit test finds our own opaque selection window. Query
+        // the process that owned the target before showing the overlay.
+        double scale=desktop_scale();AXUIElementRef app=AXUIElementCreateApplication(expected),element=NULL;
+        if(!app)return strdup("[]");
+        AXUIElementSetMessagingTimeout(app,0.15);
+        AXError error=AXUIElementCopyElementAtPosition(app,x/scale,y/scale,&element);CFRelease(app);
         if(error||!element)return strdup("[]");
         for(int depth=0;element&&depth<12;depth++){
             AXUIElementSetMessagingTimeout(element,0.15);pid_t pid=0;AXUIElementGetPid(element,&pid);if(pid!=expected)break;
@@ -518,7 +520,15 @@ char *bshot_controls(uint32_t target,int32_t x,int32_t y) {
 
 char *bshot_permissions(void) {
     @autoreleasepool {
-        NSDictionary *values=@{@"screen":@(CGPreflightScreenCaptureAccess()),@"accessibility":@(AXIsProcessTrusted()),@"inputMonitoring":@(CGPreflightListenEventAccess())};
+        NSString *microphone = @"unknown";
+        switch ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]) {
+            case AVAuthorizationStatusNotDetermined: microphone = @"notDetermined"; break;
+            case AVAuthorizationStatusAuthorized: microphone = @"authorized"; break;
+            case AVAuthorizationStatusDenied: microphone = @"denied"; break;
+            case AVAuthorizationStatusRestricted: microphone = @"restricted"; break;
+            default: break;
+        }
+        NSDictionary *values=@{@"screen":@(CGPreflightScreenCaptureAccess()),@"accessibility":@((bool)AXIsProcessTrusted()),@"inputMonitoring":@(CGPreflightListenEventAccess()),@"microphone":microphone};
         NSData *json=[NSJSONSerialization dataWithJSONObject:values options:0 error:nil];return message([[NSString alloc]initWithData:json encoding:NSUTF8StringEncoding]);
     }
 }
@@ -532,7 +542,7 @@ void bshot_capture_bounds(void *pointer,int32_t x,int32_t y,uint32_t width,uint3
     on_main(^{
         NSWindow *window=(__bridge NSWindow *)pointer;double scale=desktop_scale();
         CGFloat top=NSScreen.screens.firstObject.frame.size.height;
-        CGRect frame=CGRectMake(x/scale,top-(y+height)/scale,width/scale,height/scale);
+        CGRect frame=bshot_bottom_origin(CGRectMake(x/scale,y/scale,width/scale,height/scale),top);
         NSScreen *screen=NSScreen.screens.firstObject;CGFloat area=0;
         for(NSScreen *candidate in NSScreen.screens){CGRect overlap=CGRectIntersection(frame,candidate.frame);CGFloat size=CGRectIsNull(overlap)?0:overlap.size.width*overlap.size.height;if(size>area){area=size;screen=candidate;}}
         CGFloat border=margin/screen.backingScaleFactor;

@@ -3,7 +3,7 @@ mod keyboard;
 mod plugins;
 use serde_json::{Value, json};
 use std::{ffi::{CStr, CString, c_char, c_void}, sync::Arc, time::Duration};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use crate::error::Result;
 unsafe extern "C" {
     fn bshot_review_eval(view: *mut c_void, script: *const c_char, context: *mut c_void, complete: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char));
@@ -95,6 +95,16 @@ async fn check(app: &AppHandle, directory: &std::path::Path, checks: &mut Vec<Va
     crate::windows::show(app)?;
     let info = eval(&main, "return await window.__TAURI_INTERNALS__.invoke('get_app_info')").await?;
     require(info["capabilities"]["platform"] == "macos", "平台能力信息错误")?;
+    for key in ["screen", "accessibility", "inputMonitoring"] {
+        require(info["permissions"][key].is_boolean(), &format!("权限状态 {key} 不是布尔值"))?;
+    }
+    require(matches!(info["permissions"]["microphone"].as_str(),
+        Some("notDetermined" | "authorized" | "denied" | "restricted")), "麦克风授权状态缺失")?;
+    until(&main, "return document.querySelector('.dashboard .capture kbd')?.textContent === '⌥⌘A' && document.querySelector('.dashboard .pin kbd')?.textContent === '⌥⌘T'", "工作台未显示 Mac 快捷键").await?;
+    eval(&main, "document.querySelector('.settings-toggle').click();return true;").await?;
+    until(&main, "return Array.from(document.querySelectorAll('.setting-copy')).some(e=>e.querySelector('span')?.textContent==='麦克风' && e.querySelector('p')?.textContent.length>0)", "通用设置未显示麦克风授权说明").await?;
+    eval(&main, "document.querySelector('.brand').click();return true;").await?;
+    checks.push(json!({"name":"工作台 Command 快捷键与系统权限状态", "passed":true}));
     checks.push(json!({"name":"WKWebView 主界面与 IPC", "passed":true,"info":info}));
     let saved = eval(&main, "const invoke=window.__TAURI_INTERNALS__.invoke; const old=(await invoke('get_app_info')).settings; await invoke('save_settings',{settings:{...old,theme:'dark'}}); const changed=(await invoke('get_app_info')).settings.theme; await invoke('save_settings',{settings:old}); return changed;").await?;
     require(saved == "dark", "设置保存失败")?;
@@ -115,7 +125,17 @@ async fn check(app: &AppHandle, directory: &std::path::Path, checks: &mut Vec<Va
     let region = fixture(true)?;
     tokio::time::sleep(Duration::from_millis(350)).await;
     let capture_region = region.clone();
-    let pixels = tauri::async_runtime::spawn_blocking(move || crate::desktop::capture_rgba(&capture_region).map_err(crate::error::Error::io)).await.map_err(crate::error::Error::io)??;
+    let captured = tauri::async_runtime::spawn_blocking(move || crate::desktop::capture_rgba(&capture_region))
+        .await.map_err(crate::error::Error::io)?;
+    if let Err(error) = &captured && error.code == "SCREEN_PERMISSION_DENIED" {
+        // Exercise the global shortcut error path without prompting for access.
+        // The full suite must still fail when real capture cannot run.
+        crate::windows::show(app)?;
+        app.emit_to("main", "input-error", error).map_err(crate::error::Error::io)?;
+        until(&main, "return document.querySelector('.inline-error button')?.textContent === '打开屏幕录制设置'", "缺少屏幕录制授权入口").await?;
+        checks.push(json!({"name":"屏幕录制未授权时显示系统设置入口", "passed":true}));
+    }
+    let pixels = captured?;
     let top = pixels.get_pixel(10,10).0;
     let bottom = pixels.get_pixel(10,pixels.height()-10).0;
     pixels.save(directory.join("native-capture.png")).map_err(crate::error::Error::io)?;

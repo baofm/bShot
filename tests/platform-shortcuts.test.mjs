@@ -1,8 +1,26 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isCopyShortcut, platformBinding } from '../src/platform.ts'
+import { isApplyShortcut, isCopyShortcut, platformBinding } from '../src/platform.ts'
 import { bindings, conflict, matchesBinding } from '../src/builtin-shortcuts.ts'
-import { commonShortcuts, planGlobalChange, shortcutDefaults, shortcutFromEvent } from '../src/shortcuts.ts'
+import { commonShortcuts, planGlobalChange, shortcutDefaults, shortcutFromEvent, shortcutText } from '../src/shortcuts.ts'
+
+test('dashboard labels use Mac key symbols without changing stored tokens or Windows labels', () => {
+  assert.equal(shortcutText('Alt+Super+A', true), '⌥⌘A')
+  assert.equal(shortcutText('Ctrl+Shift+Meta+ArrowUp', true), '⌃⇧⌘↑')
+  assert.equal(shortcutText('Ctrl+Alt+A', false), 'Ctrl+Alt+A')
+  assert.equal(shortcutText(undefined, true), '')
+})
+
+test('watermark accepts Command+Return on Mac and leaves composing Enter alone', () => {
+  const event = { key: 'Enter', ctrlKey: false, metaKey: true, isComposing: false }
+  assert.equal(isApplyShortcut(event, true), true)
+  assert.equal(isApplyShortcut(event, false), false)
+  for (const mac of [true, false]) {
+    assert.equal(isApplyShortcut({ ...event, ctrlKey: true, metaKey: false }, mac), true)
+    assert.equal(isApplyShortcut({ ...event, ctrlKey: true, isComposing: true }, mac), false)
+    assert.equal(isApplyShortcut({ ...event, metaKey: false }, mac), false)
+  }
+})
 
 test('global transfer preserves independent inherited defaults and leaves settings untouched before confirmation', () => {
   const settings = { ...shortcutDefaults, builtinShortcuts: {}, builtinNumpadMixed: true }

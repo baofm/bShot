@@ -246,14 +246,15 @@ pub async fn install_app_update(app: AppHandle, webview: Webview) -> Result<Stat
         inner.phase = Phase::Installing; inner.message.clear();
         (update, bytes)
     };
-    let result = async {
+    let result: std::result::Result<(), String> = async {
         crate::image_preview::session::flush(&app).await.map_err(|e| e.to_string())?;
         if unfinished_work(&app) { return Err("请先完成截图、贴图编辑和录屏，再安装更新。".into()); }
         // Windows updater exits only after the installer has launched successfully.
         update.install(bytes.as_slice()).map_err(readable_error)?;
         #[cfg(target_os = "macos")]
         app.restart();
-        Ok::<_, String>(())
+        #[cfg(not(target_os = "macos"))]
+        Ok(())
     }.await;
     {
         let mut inner = state.inner.lock_unpoisoned();

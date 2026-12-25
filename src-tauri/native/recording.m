@@ -3,6 +3,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <CoreAudio/CoreAudio.h>
+#include "capture_geometry.h"
 #include <unistd.h>
 extern double bshot_desktop_scale(void);
 extern bool bshot_screen_permission(bool);
@@ -112,7 +113,7 @@ char *bshot_audio_devices(void) {
     if (self.microphone) { [self.microphone.inputNode removeTapOnBus:0];[self.microphone stop];self.microphone=nil; }
     for (SCStream *stream in self.streams) {
         dispatch_semaphore_t done=dispatch_semaphore_create(0);
-        [stream stopCaptureWithCompletionHandler:^(NSError *error){dispatch_semaphore_signal(done);}];
+        [stream stopCaptureWithCompletionHandler:^(__unused NSError *error){dispatch_semaphore_signal(done);}];
         dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC));
         [stream removeStreamOutput:self type:SCStreamOutputTypeScreen error:nil];
         [stream removeStreamOutput:self type:SCStreamOutputTypeAudio error:nil];
@@ -122,7 +123,7 @@ char *bshot_audio_devices(void) {
 }
 @end
 
-char *bshot_stream_start(int32_t x,int32_t y,uint32_t width,uint32_t height,uint32_t fps,bool systemAudio,bool microphone,bool recordKeys,const char *device,void **output,double *reference) {
+char *bshot_stream_start(int32_t x,int32_t y,uint32_t width,uint32_t height,uint32_t fps,bool systemAudio,bool microphone,bool recordKeys,const char *device,void **output,double *captureScale) {
     @autoreleasepool {
         if (!bshot_screen_permission(true)) return failure(@"请先在系统设置中允许 bShot 录制屏幕与系统音频");
         if (recordKeys && !CGPreflightListenEventAccess()) return failure(@"记录按键需要输入监控权限，请在系统设置中允许 bShot 后重试，或关闭记录按键");
@@ -130,7 +131,7 @@ char *bshot_stream_start(int32_t x,int32_t y,uint32_t width,uint32_t height,uint
             AVAuthorizationStatus status=[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
             if (status==AVAuthorizationStatusNotDetermined) {
                 dispatch_semaphore_t done=dispatch_semaphore_create(0);
-                [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted){dispatch_semaphore_signal(done);}];
+                [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(__unused BOOL granted){dispatch_semaphore_signal(done);}];
                 dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC));
                 status=[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
             }
@@ -146,21 +147,21 @@ char *bshot_stream_start(int32_t x,int32_t y,uint32_t width,uint32_t height,uint
         NSMutableArray *excluded=[NSMutableArray array];
         for (SCWindow *window in content.windows) if (window.owningApplication.processID==getpid() && ([window.title containsString:@"屏幕选择"]||[window.title containsString:@"录屏"]||[window.title containsString:@"录制"])) [excluded addObject:window];
         for (SCDisplay *display in content.displays) {
-            CGRect frame=CGDisplayBounds(display.displayID),intersection=CGRectIntersection(region,frame);
-            if (CGRectIsNull(intersection)||CGRectIsEmpty(intersection)) continue;
+            BShotDisplaySlice slice;
+            if (!bshot_display_slice(region, CGDisplayBounds(display.displayID), scale, &slice)) continue;
             SCContentFilter *filter=[[SCContentFilter alloc] initWithDisplay:display excludingWindows:excluded];
             SCStreamConfiguration *config=[SCStreamConfiguration new];
-            config.width=MAX(1,llround(intersection.size.width*scale));config.height=MAX(1,llround(intersection.size.height*scale));
-            config.sourceRect=CGRectOffset(intersection,-frame.origin.x,-frame.origin.y);config.scalesToFit=YES;
+            config.width=slice.pixels.size.width;config.height=slice.pixels.size.height;
+            config.sourceRect=slice.source;config.scalesToFit=YES;
             config.minimumFrameInterval=CMTimeMake(1,fps);config.queueDepth=3;config.showsCursor=NO;
             config.pixelFormat=kCVPixelFormatType_32BGRA;config.colorSpaceName=kCGColorSpaceSRGB;
             config.capturesAudio=systemAudio && state.streams.count==0;config.sampleRate=48000;config.channelCount=2;
             SCStream *stream=[[SCStream alloc] initWithFilter:filter configuration:config delegate:state];
             if (![stream addStreamOutput:state type:SCStreamOutputTypeScreen sampleHandlerQueue:state.queue error:&error] || (config.capturesAudio && ![stream addStreamOutput:state type:SCStreamOutputTypeAudio sampleHandlerQueue:state.queue error:&error])) { [state stop];return failure(error.localizedDescription); }
-            [state.streams addObject:stream];[state.rectangles addObject:[NSValue valueWithRect:NSMakeRect(llround((intersection.origin.x-region.origin.x)*scale),llround((intersection.origin.y-region.origin.y)*scale),config.width,config.height)]];
+            [state.streams addObject:stream];[state.rectangles addObject:[NSValue valueWithRect:slice.pixels]];
         }
         if (!state.streams.count) return failure(@"录屏区域不在可用显示器内");
-        *reference=CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock()));
+        *captureScale=scale;
         for (SCStream *stream in state.streams) {
             dispatch_semaphore_t started=dispatch_semaphore_create(0);__block NSError *startError=nil;
             [stream startCaptureWithCompletionHandler:^(NSError *e){startError=e;dispatch_semaphore_signal(started);}];
@@ -185,7 +186,7 @@ char *bshot_stream_start(int32_t x,int32_t y,uint32_t width,uint32_t height,uint
                 AVAudioFrameCount capacity=(AVAudioFrameCount)ceil(buffer.frameLength*48000/input.sampleRate)+64;
                 AVAudioPCMBuffer *converted=[[AVAudioPCMBuffer alloc] initWithPCMFormat:strong.audioFormat frameCapacity:capacity];
                 __block BOOL supplied=NO;NSError *conversionError=nil;
-                [strong.converter convertToBuffer:converted error:&conversionError withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount count,AVAudioConverterInputStatus *status){ if(supplied){*status=AVAudioConverterInputStatus_NoDataNow;return nil;}supplied=YES;*status=AVAudioConverterInputStatus_HaveData;return buffer;}];
+                [strong.converter convertToBuffer:converted error:&conversionError withInputFromBlock:^AVAudioBuffer *(__unused AVAudioPacketCount count,AVAudioConverterInputStatus *status){ if(supplied){*status=AVAudioConverterInputStatus_NoDataNow;return nil;}supplied=YES;*status=AVAudioConverterInputStatus_HaveData;return buffer;}];
                 if (conversionError) { [strong.lock lock];strong.error=conversionError.localizedDescription;[strong.lock unlock];return; }
                 NSMutableData *bytes=[NSMutableData dataWithLength:(size_t)converted.frameLength*8];float *out=bytes.mutableBytes;
                 for (size_t i=0;i<converted.frameLength;i++){out[i*2]=converted.floatChannelData[0][i];out[i*2+1]=converted.floatChannelData[1][i];}
@@ -194,7 +195,7 @@ char *bshot_stream_start(int32_t x,int32_t y,uint32_t width,uint32_t height,uint
             }];
             [state.microphone prepare];
             if (![state.microphone startAndReturnError:&error]) { [state stop];return failure(error.localizedDescription); }
-            state.deviceObserver=[NSNotificationCenter.defaultCenter addObserverForName:AVAudioEngineConfigurationChangeNotification object:state.microphone queue:nil usingBlock:^(NSNotification *notification){
+            state.deviceObserver=[NSNotificationCenter.defaultCenter addObserverForName:AVAudioEngineConfigurationChangeNotification object:state.microphone queue:nil usingBlock:^(__unused NSNotification *notification){
                 BShotStream *strong=weakState;if(!strong)return;[strong.lock lock];if(!strong.stopped)strong.error=@"麦克风设备或采样格式发生变化，已停止并保留录制内容";[strong.lock unlock];
             }];
 
@@ -215,7 +216,7 @@ char *bshot_stream_start(int32_t x,int32_t y,uint32_t width,uint32_t height,uint
                 }else{
                     CGEventRef mouse=CGEventCreate(NULL);if(!mouse)return;CGPoint point=CGEventGetLocation(mouse);CFRelease(mouse);
                     int px=(int)llround(point.x*scale)-x,py=(int)llround(point.y*scale)-y;
-                    if(px<0||py<0||px>=width||py>=height)return;
+                    if(px<0||py<0||(uint32_t)px>=width||(uint32_t)py>=height)return;
                     value[@"kind"]=@"click";value[@"x"]=@(px);value[@"y"]=@(py);value[@"button"]=@(event.type==NSEventTypeLeftMouseDown?1:event.type==NSEventTypeRightMouseDown?2:3);
                 }
                 [strong.lock lock];if(!strong.stopped&&strong.events.count<4096)[strong.events addObject:value];[strong.lock unlock];

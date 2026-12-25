@@ -627,16 +627,15 @@ fn capture_frames(s: &Arc<Session>, #[cfg(windows)] writer: &writer::Writer) -> 
         if time >= 3600. {
             return Err("已达到单次录制 60 分钟上限，已保留录制内容".into());
         }
-        let region = s.region;
         // The visible annotation window is excluded from capture, so controls and
         // selection handles never leak into video; composite the clean raster once.
         let layer = s.layer.lock_unpoisoned().pixels.clone();
         #[cfg(windows)]
         let pixels = capture.frame(layer, &jpeg)?;
         #[cfg(windows)]
-        let cursor = input::cursor(region);
+        let cursor = input::cursor(s.region);
         #[cfg(target_os = "macos")]
-        let cursor = macos::cursor(region);
+        let cursor = capture.cursor();
         #[cfg(windows)]
         writer.submit(pixels, time, cursor, epoch)?;
         #[cfg(not(windows))]

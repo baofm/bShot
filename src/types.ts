@@ -28,4 +28,4 @@ export interface Settings {
   editClipboardShortcut: string
   showMainShortcut: string
 }
-export interface AppInfo { permissions: { screen: boolean; accessibility: boolean; inputMonitoring: boolean } | null; loginStatus: string; settings: Settings; shortcutErrors: string[]; dataDir: string; version: string; capabilities: { platform: string; recording: boolean; longScreenshot: boolean } }
+export interface AppInfo { permissions: { screen: boolean; accessibility: boolean; inputMonitoring: boolean; microphone: 'notDetermined' | 'authorized' | 'restricted' | 'denied' | 'unknown' } | null; loginStatus: string; settings: Settings; shortcutErrors: string[]; dataDir: string; version: string; capabilities: { platform: string; recording: boolean; longScreenshot: boolean } }

@@ -113,6 +113,11 @@ pub(super) async fn check(app: &AppHandle, main: &WebviewWindow, directory: &Pat
     require(eval(&settings,"return (await window.__TAURI_INTERNALS__.invoke('get_ocr_plugin_settings')).values.threads").await? == 2,"OCR 参数未传递给宿主")?;
     checks.push(json!({"name":"真实 OCR 插件 iframe、设置保存、模型清单及权限隔离", "passed":true}));
 
+    if std::env::var_os("BSHOT_REVIEW_OFFLINE_PLUGINS").is_some() {
+        checks.push(json!({"name":"在线下载韩语模型与多语言识别", "skipped":true, "reason":"离线插件验收"}));
+        settings.close().map_err(crate::error::Error::io)?;
+        return translation(app, main, directory, checks).await;
+    }
     eprintln!("macOS review: Korean model download");
     // Exercise the real fixed-source download through the plugin's message bridge.
     frame(&settings, "document.querySelector('#model').value='korean';document.querySelector('#model').dispatchEvent(new Event('change'));document.querySelector('#download').click();return true;").await?;
@@ -165,6 +170,10 @@ async fn translation(app: &AppHandle, main: &WebviewWindow, directory: &Path, ch
     require(eval(&settings,"return !!(await window.__TAURI_INTERNALS__.invoke('get_translation_plugin_settings')).secrets.baiduSecret").await?==false,"翻译密钥未移除")?;
     settings.close().map_err(crate::error::Error::io)?;
     checks.push(json!({"name":"在线翻译插件设置页、Keychain 保存、密钥不回显与移除", "passed":true}));
+    if std::env::var_os("BSHOT_REVIEW_OFFLINE_PLUGINS").is_some() {
+        checks.push(json!({"name":"在线翻译、切换服务和复制", "skipped":true, "reason":"离线插件验收"}));
+        return Ok(());
+    }
     eprintln!("macOS review: live translation window");
     crate::translation::open_text(app,"Hello world".into())?;
     let window=app.webview_windows().into_iter().find(|(label,_)|label.starts_with("translation-")).map(|(_,w)|w).ok_or("翻译窗口缺失")?;

@@ -1,3 +1,4 @@
+import { defaultFontFamily } from '../platform.ts'
 export const watermarkPositions = {
   tile: '平铺', bottomRight: '右下角', bottomLeft: '左下角', topRight: '右上角',
   topLeft: '左上角', topCenter: '顶部居中', bottomCenter: '底部居中', center: '居中',
@@ -14,7 +15,7 @@ export interface WatermarkStyle {
 }
 export const defaultWatermark: WatermarkStyle = {
   content: '', position: 'tile', opacity: 30, size: 18, spacing: 20,
-  color: '#ffffff', outline: false, family: 'Microsoft YaHei',
+  color: '#ffffff', outline: false, family: defaultFontFamily,
 }
 export const watermarkTimeFormats = {
   date: { label: '日期', value: '$yyyy-MM-dd$' },

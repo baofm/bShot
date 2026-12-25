@@ -98,10 +98,10 @@
 | **macOS** | macOS 14+ (Intel / Apple Silicon) | 适配中 | 截图、标注、贴图、OCR、长截图、录屏等能力已接入；正式签名、公证及部分多屏/ARM64 实机验收仍在进行（详见 [macOS 适配进度](docs/macos-adaptation-plan.md)） |
 
 ### macOS 系统权限说明
-- **屏幕录制**：首次截图或录屏时授权。
+- **屏幕录制**用于截图、取色和录屏。首次使用时按系统提示授权。如果未允许，点击工作台上的「打开屏幕录制设置」，为当前使用的 bShot 开启权限，再按系统提示重启应用。
 - **辅助功能**：自动滚动长截图与窗口控件检测需要；普通手动截图无需该权限。
 - **输入监控**：仅在开启录屏按键记录时需要。
-- **麦克风**：仅在用户主动开启麦克风采集时请求。
+- **麦克风**仅在用户主动开启麦克风采集时请求。「通用设置」会显示当前授权状态。
 
 > 可在应用「通用设置」中直接跳转至对应系统权限页面。
 
@@ -266,7 +266,9 @@ pnpm verify:ffmpeg             # 精简 FFmpeg 编码能力检查
 
 # macOS 验收
 pnpm verify:macos
-node scripts/verify-macos.mjs --plugins-only
+node scripts/verify-macos.mjs --plugins-only                    # 不采集屏幕，包含联网插件检查
+node scripts/verify-macos.mjs --plugins-only --offline-plugins  # 跳过在线模型下载及翻译
+node scripts/verify-macos.mjs --require-native-input            # 完整验收，要求通过原生鼠标拖选
 ```
 
 ---

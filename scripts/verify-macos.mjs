@@ -7,25 +7,29 @@ import { macosRecordingTestTools } from './lib/macos-recording-test-tools.mjs'
 import { prepareTestOcr } from './lib/ocr-test-plugin.mjs'
 
 assert.equal(process.platform, 'darwin', '此验收需要 macOS 桌面')
-assert.ok(!(process.argv.includes('--plugins-only') && (process.argv.includes('--require-native-input') || process.env.BSHOT_REVIEW_REQUIRE_NATIVE_INPUT)), '--plugins-only 不能声明原生拖选验收')
+const pluginsOnly = process.argv.includes('--plugins-only')
+const offlinePlugins = process.argv.includes('--offline-plugins')
+const requireNative = process.argv.includes('--require-native-input') || !!process.env.BSHOT_REVIEW_REQUIRE_NATIVE_INPUT
+assert.ok(!(pluginsOnly && requireNative), '--plugins-only 不能声明原生拖选验收')
+assert.ok(!(offlinePlugins && requireNative), '严格验收要求所有检查通过，不能跳过在线插件测试')
 const build = await loadVerifiedBuild()
 assert.equal(build.review, true, '请先使用 desktop:build -- --review 构建')
 const directory = resolve(`artifacts/macos-review/run-${Date.now()}`)
 const data = join(directory, `data-${Date.now()}`)
 await mkdir(data, { recursive: true })
 await prepareTestOcr(data)
-const { ffmpeg: referenceFfmpeg } = await macosRecordingTestTools()
+const referenceFfmpeg = pluginsOnly ? undefined : (await macosRecordingTestTools()).ffmpeg
 // This feature is compiled only by desktop:build -- --review.
 const rounds = Math.min(20, Math.max(1, Number.parseInt(process.env.BSHOT_REVIEW_CAPTURE_ROUNDS ?? '3', 10) || 3))
-const requireNative = process.argv.includes('--require-native-input') || !!process.env.BSHOT_REVIEW_REQUIRE_NATIVE_INPUT
 const stdout = join(directory, 'stdout.log'), stderr = join(directory, 'stderr.log')
 // Launch the bundle through LaunchServices so privacy checks use bShot's own
 // identity, rather than inheriting the terminal's permissions.
 const child = spawn('/usr/bin/open', ['-n', '-W', '-a', build.application,
   '--env', `BSHOT_DATA_DIR=${data}`, '--env', `BSHOT_REVIEW_DIR=${directory}`,
-  '--env', `BSHOT_REVIEW_REFERENCE_FFMPEG=${referenceFfmpeg}`,
+  ...(referenceFfmpeg ? ['--env', `BSHOT_REVIEW_REFERENCE_FFMPEG=${referenceFfmpeg}`] : []),
   '--env', 'BSHOT_OCR_TIMINGS=1',
-  ...(process.argv.includes('--plugins-only') ? ['--env', 'BSHOT_REVIEW_PLUGINS_ONLY=1'] : []),
+  ...(pluginsOnly ? ['--env', 'BSHOT_REVIEW_PLUGINS_ONLY=1'] : []),
+  ...(offlinePlugins ? ['--env', 'BSHOT_REVIEW_OFFLINE_PLUGINS=1'] : []),
   '--env', `BSHOT_REVIEW_CAPTURE_ROUNDS=${rounds}`,
   ...(requireNative ? ['--env', 'BSHOT_REVIEW_REQUIRE_NATIVE_INPUT=1'] : []),
   '--stdout', stdout, '--stderr', stderr,
@@ -62,7 +66,8 @@ const report = JSON.parse(await readFile(join(directory,'report.json'),'utf8').c
   throw error
 }))
 report.build = build
-report.mode = process.argv.includes('--plugins-only') ? 'plugins-only' : requireNative ? 'full-native' : 'full'
+report.mode = pluginsOnly ? 'plugins-only' : requireNative ? 'full-native' : 'full'
+report.offlinePlugins = offlinePlugins
 report.referenceFfmpeg = referenceFfmpeg
 await writeFile(join(directory, 'report.json'), JSON.stringify(report, null, 2) + '\n')
 assert.equal(report.passed,true,typeof report.error === 'string' ? report.error : report.error?.message ?? JSON.stringify(report.error))

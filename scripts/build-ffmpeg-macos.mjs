@@ -29,7 +29,7 @@ async function download(directory, asset) {
       const index = next++, start = ranged ? index * chunk : 0, end = ranged ? Math.min(asset.bytes, start + chunk) - 1 : asset.bytes - 1
       const part = `${path}.${asset.sha256.slice(0, 12)}.${index}.part`
       try { if ((await readFile(part)).length === end - start + 1) continue } catch {}
-      await run('/usr/bin/curl', ['--http1.1', '--fail', '--location', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '15', '--max-time', '90', ...(ranged ? ['--range', `${start}-${end}`] : []), '--output', part, asset.url])
+      await run('/usr/bin/curl', ['--http1.1', '--fail', '--location', '--silent', '--show-error', '--retry', '2', '--retry-all-errors', '--connect-timeout', '15', '--max-time', '90', ...(ranged ? ['--range', `${start}-${end}`] : []), '--output', part, asset.url])
       if ((await readFile(part)).length !== end - start + 1) throw Error(`${asset.name} 分段下载不完整`)
     }
   }))
@@ -41,6 +41,7 @@ async function download(directory, asset) {
     throw Error(`${asset.name} SHA-256 校验失败`)
   }
   await writeFile(`${path}.tmp`, bytes); await rename(`${path}.tmp`, path)
+  await Promise.all(paths.map(part => rm(part, { force: true })))
 }
 async function buildUnlocked({ rebuild = false, target } = {}) {
   if (process.platform !== 'darwin' || !['x64', 'arm64'].includes(process.arch)) throw Error('需要 Intel 或 Apple Silicon Mac')

@@ -1,5 +1,12 @@
 export const isMac = typeof window !== 'undefined' && /Mac/.test(navigator.platform)
 
+export const defaultFontFamily = isMac ? 'PingFang SC' : 'Microsoft YaHei'
+export const trayLabel = isMac ? '菜单栏' : '托盘'
+
+export function isApplyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'isComposing'>, mac = isMac) {
+  return !event.isComposing && event.key === 'Enter' && (event.ctrlKey || (mac && event.metaKey))
+}
+
 // Text selection keeps the platform's standard copy gesture even when image
 // output shortcuts have been customized.
 export function isCopyShortcut(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'isComposing'>, mac = isMac): boolean {

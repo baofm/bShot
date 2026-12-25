@@ -4,7 +4,7 @@ use std::{ffi::{CStr, CString, c_char, c_void}, fs::{File, OpenOptions}, time::{
 unsafe extern "C" {
     fn bshot_free(pointer: *mut c_void);
     fn bshot_audio_devices() -> *mut c_char;
-    fn bshot_stream_start(x: i32, y: i32, width: u32, height: u32, fps: u32, system_audio: bool, microphone: bool, record_keys: bool, device: *const c_char, output: *mut *mut c_void, reference: *mut f64) -> *mut c_char;
+    fn bshot_stream_start(x: i32, y: i32, width: u32, height: u32, fps: u32, system_audio: bool, microphone: bool, record_keys: bool, device: *const c_char, output: *mut *mut c_void, capture_scale: *mut f64) -> *mut c_char;
     fn bshot_stream_frame(stream: *mut c_void, pixels: *mut u8, ready: *mut bool) -> *mut c_char;
     fn bshot_stream_audio(stream: *mut c_void, bytes: *mut *mut u8, length: *mut usize, time: *mut f64, source: *mut i32) -> bool;
     fn bshot_stream_events(stream: *mut c_void) -> *mut c_char;
@@ -26,6 +26,7 @@ pub fn devices() -> Result<Vec<audio::InputDevice>> {
 pub struct Capture {
     stream: *mut c_void,
     region: Region,
+    scale: f64,
     reference: Instant,
     host_time: f64,
     audio: Option<File>,
@@ -43,14 +44,19 @@ impl Capture {
             Some(OpenOptions::new().create(true).truncate(true).read(true).write(true).open(session.audio_path()).map_err(crate::error::Error::io)?)
         } else { None };
         let mut stream = std::ptr::null_mut();
-        let mut host_time = 0.;
-        let error = unsafe { bshot_stream_start(region.x, region.y, region.width, region.height, options.fps, options.system_audio, options.microphone, options.record_keys, device.as_ptr(), &mut stream, &mut host_time) };
+        let mut scale = 1.;
+        let error = unsafe { bshot_stream_start(region.x, region.y, region.width, region.height, options.fps, options.system_audio, options.microphone, options.record_keys, device.as_ptr(), &mut stream, &mut scale) };
         if !error.is_null() { return Err(unsafe { string(error) }.into()); }
         if stream.is_null() { return Err("未创建录屏会话".into()); }
         let reference = Instant::now();
-        host_time = unsafe { bshot_host_time() };
+        let host_time = unsafe { bshot_host_time() };
         session.data.lock_unpoisoned().audio = audio.is_some();
-        Ok(Self { stream, region, reference, host_time, audio, gain: if options.system_audio && options.microphone { 0.5 } else { 1. }, next_sample: [0, 0], first_frame: false, accounted_audio: 0 })
+        Ok(Self { stream, region, scale, reference, host_time, audio, gain: if options.system_audio && options.microphone { 0.5 } else { 1. }, next_sample: [0, 0], first_frame: false, accounted_audio: 0 })
+    }
+    pub fn cursor(&self) -> Option<[i32; 2]> {
+        let [x, y] = crate::platform::macos::cursor(self.scale)?;
+        let (x, y) = (x - self.region.x, y - self.region.y);
+        (x >= 0 && y >= 0 && x < self.region.width as i32 && y < self.region.height as i32).then_some([x, y])
     }
     pub fn frame(&mut self) -> Result<Option<image::RgbaImage>> {
         let mut image = image::RgbaImage::new(self.region.width, self.region.height);
@@ -117,8 +123,3 @@ impl Capture {
     }
 }
 impl Drop for Capture { fn drop(&mut self) { unsafe { bshot_stream_stop(self.stream) }; } }
-pub fn cursor(region: Region) -> Option<[i32; 2]> {
-    let [x, y] = crate::platform::macos::cursor();
-    let (x, y) = (x - region.x, y - region.y);
-    (x >= 0 && y >= 0 && x < region.width as i32 && y < region.height as i32).then_some([x, y])
-}

@@ -10,7 +10,7 @@ const root = resolve(import.meta.dirname, '..')
 const cache = join(root, 'artifacts/macos-tools')
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 async function fetchPart(url, path, range) {
-  const child = spawn('/usr/bin/curl', ['--http1.1', '--fail', '--location', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '15', '--max-time', '90', ...range, '--output', path, url], { stdio: ['ignore', 'ignore', 'inherit'] })
+  const child = spawn('/usr/bin/curl', ['--fail', '--location', '--silent', '--show-error', '--retry', '2', '--retry-all-errors', '--connect-timeout', '15', '--max-time', '90', ...range, '--output', path, url], { stdio: ['ignore', 'ignore', 'inherit'] })
   const code = await new Promise((ok, fail) => { child.once('error', fail); child.once('exit', ok) })
   if (code !== 0) throw Error(`下载失败：${url}（curl ${code}）`)
 }
@@ -41,13 +41,24 @@ export async function download(url, target, hash, size, fetch = fetchPart) {
   return bytes
 }
 
+// Pin an immutable asset ID. Keep the release URL for machines where
+// unauthenticated GitHub API requests are rate limited.
+export function downloadReleaseAsset(repository, asset, release, target, hash, size, fetch = fetchPart) {
+  const api = `https://api.github.com/repos/${repository}/releases/assets/${asset}`
+  const url = `https://github.com/${repository}/releases/download/${release}`
+  return download(url, target, hash, size, async (_, path, range) => {
+    try { await fetch(api, path, ['--header', 'Accept: application/octet-stream', ...range]) }
+    catch { await fetch(url, path, range) }
+  })
+}
+
 export async function prepareMacosOcr(target = process.env.CARGO_BUILD_TARGET) {
   if (target && !target.endsWith('apple-darwin')) throw Error(`macOS 构建目标无效：${target}`)
   await mkdir(cache, { recursive: true })
   const mnnHash = '61e0f340b062cae44d0995610c90ad46b9609839f02854b61f4164ea91698bbd'
   const mnn = join(cache, `mnn-${mnnHash.slice(0, 12)}`)
   const archive = join(cache, `mnn-${mnnHash}.tar.gz`)
-  await download('https://github.com/zibo-chen/MNN-Prebuilds/releases/download/dev/mnn-dev-macos-universal.tar.gz', archive, mnnHash, 7462929)
+  await downloadReleaseAsset('zibo-chen/MNN-Prebuilds', 518134652, 'dev/mnn-dev-macos-universal.tar.gz', archive, mnnHash, 7462929)
   try { await access(join(mnn, 'mnn-dev-macos-universal/lib/libMNN.a')) }
   catch {
     await mkdir(mnn, { recursive: true })

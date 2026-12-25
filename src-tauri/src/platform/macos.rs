@@ -5,8 +5,10 @@ unsafe extern "C" {
     fn bshot_free(pointer: *mut c_void);
     fn bshot_desktop_scale() -> f64;
     fn bshot_displays() -> *mut c_char;
-    fn bshot_capture(x: i32, y: i32, width: u32, height: u32, pixels: *mut *mut u8) -> *mut c_char;
-    fn bshot_cursor(x: *mut i32, y: *mut i32);
+    fn bshot_screen_permission(request: bool) -> bool;
+    fn bshot_capture(x: i32, y: i32, width: u32, height: u32, pixels: *mut u8) -> *mut c_char;
+    fn bshot_primary_mouse_down() -> bool;
+    fn bshot_cursor(scale: f64, x: *mut i32, y: *mut i32) -> bool;
     fn bshot_login_status() -> i32;
     fn bshot_login_settings();
     fn bshot_login_set(enabled: bool) -> *mut c_char;
@@ -36,6 +38,20 @@ unsafe fn owned_string(value: *mut c_char) -> String {
 
 pub fn scale() -> f64 { unsafe { bshot_desktop_scale() } }
 
+// WKWebView can move to a display whose backing scale differs from the
+// desktop capture scale. Validate the CSS size against the captured points.
+pub fn viewport_matches(viewport: Option<[f64; 3]>, size: tauri::PhysicalSize<u32>, scale: f64) -> bool {
+    let Some([width, height, ratio]) = viewport else { return false };
+    [width, height, ratio, scale].iter().all(|v| v.is_finite() && *v > 0.0)
+        && (width * scale - f64::from(size.width)).abs() <= scale
+        && (height * scale - f64::from(size.height)).abs() <= scale
+}
+
+pub fn ensure_screen_permission(request: bool) -> Result<()> {
+    if unsafe { bshot_screen_permission(request) } { return Ok(()); }
+    Err(Error::new("SCREEN_PERMISSION_DENIED", "请在系统设置的“隐私与安全性”中允许 bShot 录制屏幕，然后重试。如系统提示，请重新启动应用。"))
+}
+
 pub fn displays() -> Result<Vec<[i32; 4]>> {
     let json = unsafe { owned_string(bshot_displays()) };
     serde_json::from_str(&json).map_err(|e| Error::invalid(e.to_string()))
@@ -45,19 +61,22 @@ pub fn capture(x: i32, y: i32, width: u32, height: u32) -> Result<image::RgbaIma
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > crate::clipboard_image::MAX_PIXELS as u64 {
         return Err(Error::limit("截图区域最多 1600 万像素"));
     }
-    let mut pixels = std::ptr::null_mut();
-    let error = unsafe { bshot_capture(x, y, width, height, &mut pixels) };
+    // Permission can be revoked while the color picker or a long capture is open.
+    ensure_screen_permission(false)?;
+    // CoreGraphics draws directly into this tightly packed RGBA buffer. The
+    // synchronous call releases its bitmap context before returning, including
+    // on timeout. No ScreenCaptureKit completion receives this pointer.
+    let mut image = image::RgbaImage::new(width, height);
+    let error = unsafe { bshot_capture(x, y, width, height, image.as_mut_ptr()) };
     if !error.is_null() { return Err(Error::new("CAPTURE_FAILED", unsafe { owned_string(error) })); }
-    if pixels.is_null() { return Err(Error::new("CAPTURE_FAILED", "屏幕采集没有返回图像")); }
-    let bytes = unsafe { std::slice::from_raw_parts(pixels, width as usize * height as usize * 4) }.to_vec();
-    unsafe { bshot_free(pixels.cast()) };
-    image::RgbaImage::from_raw(width, height, bytes).ok_or_else(|| Error::invalid("截图尺寸无效"))
+    Ok(image)
 }
 
-pub fn cursor() -> [i32; 2] {
+pub fn primary_mouse_down() -> bool { unsafe { bshot_primary_mouse_down() } }
+
+pub fn cursor(scale: f64) -> Option<[i32; 2]> {
     let (mut x, mut y) = (0, 0);
-    unsafe { bshot_cursor(&mut x, &mut y) };
-    [x, y]
+    unsafe { bshot_cursor(scale, &mut x, &mut y) }.then_some([x, y])
 }
 
 pub fn targets() -> Vec<crate::screenshot::windows::Target> {
@@ -143,3 +162,19 @@ pub fn capture_background(window: &tauri::WebviewWindow, opaque: bool) -> crate:
 }
 
 pub fn key_held(vk: u32, modifiers: u8) -> bool { unsafe { bshot_key_held(vk, modifiers) } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlay_uses_capture_scale_even_when_webview_is_on_another_monitor() {
+        let size = tauri::PhysicalSize::new(5760, 2160);
+        assert!(viewport_matches(Some([2880., 1080., 1.]), size, 2.));
+        assert!(viewport_matches(Some([5760., 2160., 2.]), size, 1.));
+        assert!(!viewport_matches(Some([1440., 1080., 2.]), size, 2.));
+        assert!(!viewport_matches(Some([2880., 1056., 2.]), size, 2.));
+        assert!(!viewport_matches(Some([2880., 1080., f64::NAN]), size, 2.));
+        assert!(!viewport_matches(None, size, 2.));
+    }
+}

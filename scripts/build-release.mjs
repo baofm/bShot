@@ -7,11 +7,11 @@ import { writeUpdateMetadata } from './lib/updater-release.mjs'
 import { parseReleaseOptions, assertRemoteTarget, assertReleaseConfig } from './lib/release-target.mjs'
 
 const options = parseReleaseOptions(process.argv.slice(2))
-if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('正式安装包构建目前支持 Windows x64')
 const root = resolve(import.meta.dirname, '..')
 assertRemoteTarget(root, options)
 const config = JSON.parse(await readFile(join(root, 'src-tauri/tauri.conf.json'), 'utf8'))
 assertReleaseConfig(config, options.repository)
+if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('正式安装包构建目前支持 Windows x64')
 const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const cargo = await readFile(join(root, 'src-tauri/Cargo.toml'), 'utf8')
 if (config.version !== pkg.version || !cargo.includes(`version = "${pkg.version}"`)) throw Error('应用版本号不一致')

@@ -1,5 +1,5 @@
 import type { Settings } from './types'
-import { isMac, platformBinding } from './platform.ts'
+import { isMac, platformBinding, trayLabel } from './platform.ts'
 import { bindings, builtinActions, builtinGroups, normalizeBinding } from './builtin-shortcuts.ts'
 
 const globalShortcutCatalog = [
@@ -15,7 +15,7 @@ const globalShortcutCatalog = [
   { key: 'historyShortcut', label: '截图历史', description: '浏览、编辑和管理历史截图', default: '' },
   { key: 'openFileShortcut', label: '打开图片', description: '选择本地图片进行标注', default: '' },
   { key: 'editClipboardShortcut', label: '编辑剪贴板图片', description: '打开剪贴板中的图片进行标注', default: '' },
-  { key: 'showMainShortcut', label: '打开主界面', description: '从托盘唤起 bShot 主窗口', default: '' },
+  { key: 'showMainShortcut', label: '打开主界面', description: `从${trayLabel}唤起 bShot 主窗口`, default: '' },
 ] as const satisfies readonly { key: keyof Settings; label: string; description: string; default: string }[]
 export const globalShortcuts = globalShortcutCatalog.map(item => ({ ...item, default: platformBinding(item.key, item.default) }))
 export type ShortcutKey = typeof globalShortcuts[number]['key']
@@ -36,10 +36,14 @@ export function shortcutFromEvent(event: KeyboardEvent): string | undefined {
     : (event.key.length === 1 ? event.key.toUpperCase() : event.key)
   return [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Super', code].filter(Boolean).join('+')
 }
-export function shortcutParts(value: string): string[] {
+export function shortcutParts(value: string, mac = isMac): string[] {
   const labels: Record<string, string> = { Super: 'Win', Meta: 'Win', Control: 'Ctrl', Escape: 'Esc', Space: 'Space', Wheel: '滚轮', Backquote: '`', Equal: '=', Minus: '-', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', PrintScreen: 'Print Screen' }
-  if (isMac) Object.assign(labels, { Super: '⌘', Meta: '⌘', Alt: '⌥', Ctrl: '⌃', Control: '⌃', Shift: '⇧' })
+  if (mac) Object.assign(labels, { Super: '⌘', Meta: '⌘', OS: '⌘', Alt: '⌥', Ctrl: '⌃', Control: '⌃', Shift: '⇧', Enter: '↩', Backspace: '⌫', Delete: '⌦' })
   return value.split('+').map(key => labels[key] ?? key.replace(/^Numpad/, 'Num '))
+}
+export function shortcutText(value?: string, mac = isMac): string {
+  if (!value) return ''
+  return mac ? shortcutParts(value, true).join('') : value
 }
 export const shortcutDefaults = Object.fromEntries(globalShortcuts.map(item => [item.key, item.default])) as Pick<Settings, ShortcutKey>
 export function commonShortcuts(mac = isMac) {

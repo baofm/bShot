@@ -15,6 +15,7 @@ fn main() {
     println!("cargo:rustc-env=BSHOT_BUILTIN_TRANSLATION_TABLE={}", table.display());
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=native/macos.m");
+        println!("cargo:rerun-if-changed=native/capture_geometry.h");
         println!("cargo:rerun-if-changed=native/recording.m");
         let mut native = cc::Build::new();
         if std::env::var_os("CARGO_FEATURE_DESKTOP_REVIEW").is_some() {
