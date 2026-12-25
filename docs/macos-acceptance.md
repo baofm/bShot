@@ -97,3 +97,14 @@ node scripts/verify-macos.mjs --require-native-input
 **完整验收受系统权限阻挡。** `node scripts/verify-macos.mjs --require-native-input` 通过前述 13 项，并确认屏幕录制被拒绝后工作台显示设置入口。系统返回 `SCREEN_PERMISSION_DENIED`，屏幕录制、辅助功能和输入监控均未授权，麦克风尚未请求。报告见 `artifacts/macos-review/run-1798186136163/report.json`。
 
 复测时，在「系统设置 → 隐私与安全性」中为当前测试程序打开「屏幕与系统音频录制」和「辅助功能」，按提示重启并完全退出 bShot，然后重新运行上述严格验收命令。本轮未实测真实截图、原生拖选、长截图和录屏，也未实测多显示器、麦克风、Apple Silicon 或 macOS 14。
+
+## 重新授权后的实机复测（2026-12-25，`42bfb4d`）
+
+沿用上节的 Intel 测试包，主程序摘要及本地签名均未变化。macOS 日志显示，屏幕录制和辅助功能的旧授权与当前签名不匹配。用户在两处移除旧条目并重新添加 `debug-review/debug-test.app` 后，应用确认两项权限均已生效。
+
+- 首次复测的拖选尺寸异常。目标为 360 × 220，实际选区和剪贴板图像均为 621 × 298。事件记录显示拖选前有连续的鼠标移动，尚未确认原因。报告见 `artifacts/macos-review/run-1798186997384/report.json`。
+- 重新运行 `node scripts/verify-macos.mjs --require-native-input`，**26 项通过，0 项跳过**。覆盖真实屏幕采集、OCR、贴图、在线翻译、画布恢复、三轮原生拖选、标注复制、长截图及录屏。第三轮隐藏网页内容后，截图窗口仍能收到原生拖选事件。测试窗口的长截图从 360 × 220 拼接到 360 × 290。报告见 `artifacts/macos-review/run-1798187044810/report.json`。
+- 加测时韩语模型下载遇到 HTTP 503。改用 `BSHOT_REVIEW_CAPTURE_ROUNDS=10 node scripts/verify-macos.mjs --offline-plugins`，31 项通过，按预期跳过两项联网检查。逐轮检查了 AppKit 和网页事件，十轮均使用原生输入。与严格验收合计连续 13 轮选区均为 360 × 220，剪贴板 PNG 的 SHA-256 一致，未再出现首次偏差。报告见 `artifacts/macos-review/run-1798187127495/report.json`。
+- 严格验收录制约 2.19 秒，暂停与继续、停止后重新启动均通过。独立解码得到 MP4 和 GIF 各 35 帧，MP4 含有非静音的 48 kHz 双声道 AAC 音轨。静止测试画面的 WebP 为单帧。另用相同编码器执行 `node scripts/verify-ffmpeg.mjs`，9 项检查通过，两种动态输入均导出 8 帧 WebP。报告见 `artifacts/ffmpeg-minimal/verify-1798187127940/report.json`。
+
+此次使用单显示器和测试窗口，未覆盖真实多屏、第三方应用自动滚动、麦克风实录、长时间录屏、Apple Silicon 或 macOS 14。
